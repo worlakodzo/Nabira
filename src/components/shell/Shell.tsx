@@ -10,6 +10,7 @@ import { useSummary, useTicker } from "@/lib/hooks";
 import { money } from "@/lib/format";
 import { Badge, Button } from "@/components/ui";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
+import { ThemeSwitch } from "./ThemeSwitch";
 
 const NAV = [
   { href: "/", label: "Live", icon: Radio },
@@ -100,12 +101,17 @@ function Sidebar({ open, onClose, onSettings }: { open: boolean; onClose: () => 
             <span className="mt-0.5 block text-xs font-normal text-white/80">A private copy where you are the approver</span>
           </button>
         )}
-        <button
-          onClick={onSettings}
-          className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-sm text-muted hover:bg-hover hover:text-text"
-        >
-          <Settings className="h-4 w-4" /> Settings
-        </button>
+        <div className="flex items-center">
+          <button
+            onClick={onSettings}
+            className="flex h-8 flex-1 items-center gap-2.5 rounded-md px-2.5 text-sm text-muted hover:bg-hover hover:text-text"
+          >
+            <Settings className="h-4 w-4" /> Settings
+          </button>
+          <Link href="/owner" onClick={onClose} className="rounded-md px-2 py-1 text-[11px] text-muted hover:bg-hover hover:text-text" title="Workspace owner sign-in">
+            Owner
+          </Link>
+        </div>
       </div>
     </nav>
   );
@@ -165,7 +171,13 @@ function TopBar({ onMenu, onSettings }: { onMenu: () => void; onSettings: () => 
         </button>
       </div>
 
-      <div className="hidden min-w-0 truncate text-sm text-muted lg:block">{summary?.name}</div>
+      {world.error ? (
+        <div className="min-w-0 truncate text-sm text-danger" role="alert">
+          {world.error}
+        </div>
+      ) : (
+        <div className="hidden min-w-0 truncate text-sm text-muted lg:block">{summary?.name}</div>
+      )}
 
       <div className="ml-auto flex items-center gap-2">
         {policy && (
@@ -176,6 +188,7 @@ function TopBar({ onMenu, onSettings }: { onMenu: () => void; onSettings: () => 
         <Badge tone="neutral" title="Demo business, suppliers and quotes are fictional">
           Demo data
         </Badge>
+        <ThemeSwitch />
         <Button variant="ghost" size="sm" onClick={onSettings} aria-label="Settings">
           <Settings className="h-4 w-4" />
         </Button>

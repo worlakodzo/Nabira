@@ -74,11 +74,14 @@ Pause procurement (reject every run) and keep selling: stock reaches 0; the next
 ## S10 · Sandbox isolation ✅ checked with curl
 A sandbox id used without its cookie → **403** `forbidden`. A write to `showcase` → **403** `showcase_read_only`.
 
-## S11 · Zoho connected (Phase 4, manual)
+## S11 · Zoho connected ✅ automated with a fake Zoho (`zoho.int.test.ts`); live check pending a Zoho org
 The owner connects a Zoho org → items arrive with `source = zoho`, `raw` populated, and a "Live · Zoho" badge. The simulator lowers only `available_qty`; `source_qty` matches Zoho. Approval → a **draft** PO appears in Zoho with the same PO number in the reference field. Receipt in Nabira doesn't change Zoho stock.
 
-## S12 · CSV import (Phase 4, manual)
-Upload a CSV with `sku,name,unit,quantity,reorder_point,target_level` → items replace the sandbox demo items; invalid rows are reported with line numbers.
+## S12 · CSV import ✅ unit-tested parser + checked over HTTP
+Upload the template plus a bad row and a cost-less row → 4 imported, bad SKU reported on its line, 6 simulated offers created (CEM-001 reuses existing cement suppliers), NOCOST reported unsourceable, CSV becomes active. Re-import without two rows → 2 updated, 2 archived. A file without `sku` → 422 with the reason. Disconnect → back to internal.
+
+## S17 · Owner only ✅ checked locally and on preview
+Public `sign-up/email` → `EMAIL_PASSWORD_SIGN_UP_DISABLED`. Without a session, `POST /api/integrations/zoho/sync` → 401 `owner_only`; with the owner's session it reaches the Zoho checks.
 
 ## S13 · Add an internal item ✅ automated
 Sandbox, autonomous mode. Add `TILE-30` (20 boxes, reorder 8, target 40, cost 55) → 3 simulated offers are created. Removing 50 → **409** (only 20 in stock). Adjust −15 "damaged" → 5 boxes → run for **35** boxes → auto-approved by policy → received → **40** boxes.

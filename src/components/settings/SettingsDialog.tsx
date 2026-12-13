@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react";
 import { Boxes, Gauge, ShieldCheck, ShoppingCart, Truck } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useWorld } from "@/components/world";
-import { useSummary, useWorldAction } from "@/lib/hooks";
+import { useIntegrations, useSummary, useWorldAction } from "@/lib/hooks";
 import { money } from "@/lib/format";
 import { Badge, Button, ErrorBanner, Field, Input, Modal, Select } from "@/components/ui";
 import type { ApprovalMode, InventorySource, Strategy, WorldSettings } from "@/domain/types";
@@ -142,6 +142,10 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
 // ---------------------------------------------------------------- sections
 
 function SourceSection({ value, onChange }: { value: InventorySource; onChange: (v: InventorySource) => void }) {
+  const { data } = useIntegrations();
+  const conn = (p: string) => data?.integrations.find((i) => i.provider === p);
+  const zoho = conn("zoho_inventory");
+  const csv = conn("csv");
   return (
     <>
       <Choice
@@ -151,8 +155,20 @@ function SourceSection({ value, onChange }: { value: InventorySource; onChange: 
         onChange={(v) => onChange(v as InventorySource)}
         options={[
           { value: "internal", label: "Nabira inventory (internal)", description: "Nabira's own item records. Add items, adjust stock and receive goods right here.", badge: <Badge tone="success">Default</Badge> },
-          { value: "zoho_inventory", label: "Zoho Inventory", description: "Items and stock synced from a connected Zoho organization. Approved purchases become draft POs in Zoho.", badge: <Badge>Not connected</Badge>, disabled: true },
-          { value: "csv", label: "CSV import", description: "Your own item list, uploaded as a spreadsheet.", badge: <Badge>Coming soon</Badge>, disabled: true },
+          {
+            value: "zoho_inventory",
+            label: "Zoho Inventory",
+            description: "Items and stock synced from a connected Zoho organization. Approved purchases become draft POs in Zoho.",
+            badge: zoho?.status === "connected" ? <Badge tone="info">{zoho.items} items</Badge> : <Badge>Not connected</Badge>,
+            disabled: zoho?.status !== "connected",
+          },
+          {
+            value: "csv",
+            label: "CSV import",
+            description: "Your own item list, uploaded on the Integrations page.",
+            badge: csv?.status === "connected" ? <Badge tone="info">{csv.items} items</Badge> : <Badge>Not imported</Badge>,
+            disabled: csv?.status !== "connected",
+          },
         ]}
       />
       <p className="text-xs text-muted">

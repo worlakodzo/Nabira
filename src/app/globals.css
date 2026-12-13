@@ -3,23 +3,26 @@
 /* Nabira tokens — Metal-inspired: warm off-white canvas, white cards, hairline borders, purple accent.
    Full token table: docs/09-ui.md */
 :root {
-  --bg: #f6f5f2;
+  /* Light (default) — Metal: warm off-white canvas, white cards, hairline borders, purple accent */
+  --bg: #f7f6f3;
   --surface: #ffffff;
-  --surface-muted: #faf9f7;
-  --border: #e7e5e0;
-  --text: #1b1a18;
-  --text-muted: #6b6862;
-  --accent: #5b3df5;
-  --accent-soft: #efebff;
+  --surface-muted: #f3f2ee;
+  --border: #e6e4df;
+  --text: #1c1b19;
+  --text-muted: #6f6c66;
+  --accent: #5b2fd6;
+  --accent-soft: #efe9ff;
   --success: #1f9d55;
   --warning: #c27c0e;
   --danger: #d23f3f;
   --running: #d4a017;
-  --hover: #efeee9;
+  --hover: #eceae5;
   --info: #2f6fdf;
+  color-scheme: light;
 }
+/* Dark: chosen explicitly, or "System" while the OS is dark. Light is the default. */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
+  :root[data-theme="system"] {
     --bg: #111110;
     --surface: #1a1a18;
     --surface-muted: #151513;
@@ -29,6 +32,7 @@
     --accent: #8b74ff;
     --accent-soft: #261f4d;
     --hover: #22221f;
+    color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
@@ -41,6 +45,7 @@
   --accent: #8b74ff;
   --accent-soft: #261f4d;
   --hover: #22221f;
+  color-scheme: dark;
 }
 
 @theme inline {

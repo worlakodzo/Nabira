@@ -8,6 +8,9 @@ import { withTx } from "../db";
 import { emit, NODE } from "../events";
 import { itemSourceOf, purgeExpiredSandboxes, settingsFor, type WorldRow } from "../worlds";
 import { parseSupplierQuote } from "../agents/quoteParsing";
+import { writeCounterOffer } from "../agents/writing";
+import { mirrorPurchaseOrder } from "../connectors/zoho/service";
+import { parseQuoteRules } from "@/domain/quoteParser";
 import { buildReplenishmentRequest, round2 } from "@/domain/replenishment";
 import { rankQuotes } from "@/domain/scoring";
 import { shouldNegotiate, supplierCounterOffer } from "@/domain/negotiation";
@@ -59,14 +62,21 @@ interface Ctx {
 export async function tick(worldId: string, opts: TickOptions = {}): Promise<TickResult> {
   return withTx(async (db) => {
     // Claiming the tick takes the world row lock, so concurrent viewers produce one tick.
+    // Background ticks use SKIP LOCKED: while one tick runs (AI calls can take seconds), other
+    // viewers return at once instead of queueing. Deliberate actions (sell once, step) wait
+    // for the lock instead, so a click is never silently dropped.
+    const deliberate = !!opts.force || !!opts.consumeItemId;
     const claim = await db.query(
       `update public.worlds
           set last_tick_at = now(), tick_count = tick_count + 1, last_seen_at = now()
-        where id = $1
-          and ($2::boolean or last_tick_at is null
-               or last_tick_at <= now() - make_interval(secs => tick_interval_ms / 1000.0))
+        where id = (
+          select id from public.worlds
+           where id = $1
+             and ($2::boolean or last_tick_at is null
+                  or last_tick_at <= now() - make_interval(secs => tick_interval_ms / 1000.0))
+           for update ${deliberate ? "" : "skip locked"})
         returning *, now() as db_now`,
-      [worldId, !!opts.force || !!opts.consumeItemId],
+      [worldId, deliberate],
     );
     if (!claim.rowCount) return { ticked: false };
     const row = claim.rows[0];
@@ -421,7 +431,7 @@ async function parseQuotes(ctx: Ctx, run: RunRow): Promise<void> {
       where q.run_id = $1 and q.round = 1 and q.parsed_by is null`,
     [run.id],
   );
-  const hint = { itemName: run.request.item_name, unit: run.request.unit };
+  const hint = { itemName: run.request.item_name, unit: run.request.unit, worldId: ctx.world.id };
   const results = await Promise.all(quotes.rows.map((q) => parseSupplierQuote(q.raw_text, hint)));
   for (let k = 0; k < quotes.rows.length; k++) {
     const q = quotes.rows[k];
@@ -548,13 +558,24 @@ async function negotiate(ctx: Ctx, run: RunRow): Promise<void> {
     )
   ).rows[0];
   const qty = run.request.recommended_purchase_quantity;
-  const ask = counterOfferMessage({
+  const { text: ask, by: writtenBy } = await writeCounterOffer({
     supplierName: offer.name,
+    itemName: run.request.item_name,
+    qty,
+    unit: run.request.unit,
     ownPrice: winner.unitPrice,
     competingPrice: cheapest.unitPrice,
     leadDays: winner.leadDays,
-    qty,
-    unit: run.request.unit,
+    buyer: ctx.world.name,
+    worldId: ctx.world.id,
+    fallback: counterOfferMessage({
+      supplierName: offer.name,
+      ownPrice: winner.unitPrice,
+      competingPrice: cheapest.unitPrice,
+      leadDays: winner.leadDays,
+      qty,
+      unit: run.request.unit,
+    }),
   });
   await emit(ctx.db, {
     worldId: ctx.world.id,
@@ -565,19 +586,19 @@ async function negotiate(ctx: Ctx, run: RunRow): Promise<void> {
     to: NODE.supplier(offer.code),
     label: `Asked ${offer.name} to improve on GHS ${winner.unitPrice.toFixed(2)} (competing offer GHS ${cheapest.unitPrice.toFixed(2)})`,
     detail: ask,
-    data: { state: "negotiating", simulated: true },
+    data: { state: "negotiating", simulated: true, written_by: writtenBy },
   });
 
   const newPrice = supplierCounterOffer(winner.unitPrice, cheapest.unitPrice, Number(offer.floor_price));
   const reply = counterOfferReply({ persona: offer.persona, ownPrice: winner.unitPrice, newPrice, qty, unit: run.request.unit });
-  // Round-2 replies quote only a price; quantity and lead time carry over from round 1.
-  const parsed = await parseSupplierQuote(reply, { itemName: run.request.item_name, unit: run.request.unit });
-  const price = parsed.ok ? parsed.fields.unitPrice : newPrice;
+  // Round-2 replies quote only a price; quantity and lead time carry over from round 1,
+  // so the rules parser is enough here.
+  const price = parseQuoteRules(reply).unitPrice ?? newPrice;
   await ctx.db.query(
     `insert into public.quotes (run_id, rfq_id, supplier_id, round, raw_text, unit_price, total_price, available_qty,
                                 lead_days, currency, terms, parsed_by, parse_ok)
      values ($1,$2,$3,2,$4,$5,$6,$7,$8,$9,$10,$11,true) on conflict (rfq_id, round) do nothing`,
-    [run.id, offer.rfq_id, winner.supplierId, reply, price, round2(price * qty), winner.availableQty, winner.leadDays, winner.currency, winner.terms ?? null, parsed.parsedBy],
+    [run.id, offer.rfq_id, winner.supplierId, reply, price, round2(price * qty), winner.availableQty, winner.leadDays, winner.currency, winner.terms ?? null, "rules"],
   );
   const savings = round2((winner.unitPrice - price) * qty);
   await emit(ctx.db, {
@@ -668,7 +689,12 @@ async function createPurchaseOrder(ctx: Ctx, run: RunRow): Promise<void> {
      on conflict (idempotency_key) do nothing`,
     [ctx.world.id, run.id, winner.supplierId, poNumber, qty, winner.unitPrice, winner.totalPrice, winner.currency, `run:${run.id}`],
   );
-  // ERP mirroring (Zoho draft PO) plugs in here in Phase 4 — see docs/08-integrations.md.
+  // ERP mirroring: a Zoho item bought from a Zoho vendor also becomes a purchase order in Zoho.
+  const [po] = (await ctx.db.query(`select id from public.purchase_orders where run_id = $1`, [run.id])).rows;
+  const mirror =
+    ctx.settings.inventorySource === "zoho_inventory"
+      ? await mirrorPurchaseOrder(ctx.db, { worldId: ctx.world.id, poId: po.id, poNumber, itemId: run.item_id, supplierId: winner.supplierId, quantity: qty, unitPrice: winner.unitPrice })
+      : null;
   await emit(ctx.db, {
     worldId: ctx.world.id,
     runId: run.id,
@@ -677,8 +703,13 @@ async function createPurchaseOrder(ctx: Ctx, run: RunRow): Promise<void> {
     from: NODE.procurementAgent,
     to: NODE.erp,
     label: `${poNumber} created: ${qty} ${run.request.unit} from ${supplier.name}, GHS ${fmtMoney(winner.totalPrice)}`,
-    detail: "Simulated purchase order (demo mode)",
-    data: { state: "purchase_order_created", po_number: poNumber, simulated: true },
+    detail:
+      mirror?.status === "created"
+        ? `Also created in Zoho Inventory as ${mirror.number}`
+        : mirror
+          ? `Simulated purchase order; not sent to Zoho (${mirror.reason})`
+          : "Simulated purchase order (demo mode)",
+    data: { state: "purchase_order_created", po_number: poNumber, simulated: mirror?.status !== "created", zoho: mirror },
   });
   await bumpStats(ctx.db, ctx.world.id, { pos_created: 1 });
   await transition(ctx, run, "purchase_order_created", "procurement_agent", ctx.settings.stepDelayMs);

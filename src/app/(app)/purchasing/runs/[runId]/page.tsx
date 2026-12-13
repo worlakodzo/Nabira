@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
-import { ArrowLeft, Check, MessageSquareQuote, Package, Star, X } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowLeft, Check, MessageSquareQuote, Package, Sparkles, Star, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useWorld } from "@/components/world";
 import { useNow, useRun, useWorldAction } from "@/lib/hooks";
 import { ACTOR_LABEL, clock, duration, money, qty, stateLabel, strategyLabel } from "@/lib/format";
-import type { Quote, RunDetail } from "@/lib/api";
+import { api, w, type Quote, type RunDetail } from "@/lib/api";
+import { Markdown } from "@/components/ui/Markdown";
 import { PIPELINE } from "@/domain/stateMachine";
 import type { RunState } from "@/domain/types";
 import { Badge, Button, Card, ErrorBanner, Field, Input, PipelineBar, Select, SimulatedBadge, Skeleton, StatusIcon, runStatusOf, table, type NodeStatus } from "@/components/ui";
@@ -125,6 +127,7 @@ function Decision({ run }: { run: RunDetail }) {
               <li key={r}>{r}</li>
             ))}
           </ul>
+          <AgentNote runId={run.id} winnerKey={`${winner.supplierId}:${winner.unitPrice}:${rec.strategy}:${approval?.decision ?? "pending"}`} />
           {rec.routeReason && <p className="mt-3 rounded-md bg-surface-muted px-3 py-2 text-xs text-muted">Approval policy: {rec.routeReason}</p>}
         </div>
         {approval && !waiting && (
@@ -197,6 +200,27 @@ function Decision({ run }: { run: RunDetail }) {
         </div>
       )}
     </Card>
+  );
+}
+
+/** The Procurement Agent's own explanation (Claude on Bedrock), generated once and cached on the run. */
+function AgentNote({ runId, winnerKey }: { runId: string; winnerKey: string }) {
+  const { worldId } = useWorld();
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ["world", worldId, "explain", runId, winnerKey],
+    queryFn: () => api<{ text: string | null; model?: string; reason?: string }>(w(worldId, `/runs/${runId}/explain`), { method: "POST" }),
+    staleTime: Infinity,
+    retry: false,
+  });
+  if (isError || (data && !data.text)) return null;
+  return (
+    <div className="mt-3 rounded-md border border-accent/25 bg-accent-soft/40 px-3 py-2.5 text-sm">
+      <div className="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-accent">
+        <Sparkles className="h-3.5 w-3.5" /> Procurement Agent&apos;s note
+        <span className="font-normal text-muted">· AI · numbers from the engine</span>
+      </div>
+      {isLoading ? <span className="text-muted">Writing a note…</span> : <Markdown text={data!.text!} />}
+    </div>
   );
 }
 
@@ -309,7 +333,7 @@ function Negotiation({ run }: { run: RunDetail }) {
   return (
     <div className="space-y-2 border-t border-border px-4 py-3">
       <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Negotiation · one round</div>
-      <Bubble who="Procurement Agent" text={ask.detail ?? ask.label} mine />
+      <Bubble who={ask.data?.written_by === "ai" ? "Procurement Agent · written by AI" : "Procurement Agent"} text={ask.detail ?? ask.label} mine />
       {reply && <Bubble who={reply.label.split(" came down")[0].split(" held")[0]} text={reply.detail ?? reply.label} />}
       {reply && <div className={cn("text-sm", reply.level === "success" ? "text-success" : "text-muted")}>{reply.label}</div>}
     </div>

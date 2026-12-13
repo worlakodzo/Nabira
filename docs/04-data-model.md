@@ -36,7 +36,7 @@ Schema source: `migrations/*.sql` (applied by `aws amplifygen3 local run` locall
 | consumption_qty | Units per simulated sale |
 | raw | The external record exactly as received ("Raw from Zoho" toggle) |
 | archived_at | Set when an internal item is archived; hidden and ignored by the engine |
-| unique | `(world_id, sku)` |
+| unique | `(world_id, source, sku)` where `archived_at is null` |
 
 ### `stock_adjustments`
 Manual stock changes on internal items: `delta` (≠ 0), `qty_before`, `qty_after` (≥ 0), `reason` (`count_correction` \| `damaged` \| `returned` \| `received_outside` \| `other`), `note`, `actor`.
@@ -100,3 +100,4 @@ Chat transcripts per world × agent; hourly buckets for rate-limiting public AI 
 |---|---|
 | `20261213011954_nabira_core_schema.sql` | All core tables |
 | `20261213111727_internal_inventory.sql` | `items.source` `demo` → `internal`; `items.archived_at`; `stock_adjustments` |
+| `20261213150129_sku_unique_per_source.sql` | SKU unique per world **per source** among non-archived items (was per world) |

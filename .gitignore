@@ -45,3 +45,6 @@ next-env.d.ts
 /amplify.local.json
 
 !.env.example
+
+# e2e failure screenshots
+/e2e/failure-*.png

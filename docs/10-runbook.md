@@ -40,6 +40,12 @@ npm run typecheck
 npm run lint
 ```
 
+```bash
+npm run test:e2e                                              # real-browser smoke test (12 checks) against localhost:3000
+BASE_URL=https://preview-fwz3--nabira.amplify.app npm run test:e2e   # against a deployment
+```
+The e2e suite drives your installed Chrome through `playwright-core` (no browser download; `CHROME_PATH` to override, `HEADED=1` to watch). It creates its own sandbox and covers: Live canvas, How-this-works, theme switch, agent Try it ↔ Activity, a full purchase clicked through the UI (sell → approve → quick confirm receipt → restocked), adding an item, CSV import, Settings, and **no uncaught page errors**. Failures save `e2e/failure-N.png`.
+
 Integration tests create throwaway sandboxes and delete them afterwards. They reach the stack at `NABIRA_LOCAL_BACKEND_URL` (default `http://localhost:3001`).
 
 ## Test the production build in Docker
@@ -92,6 +98,18 @@ Logs: `aws amplifygen3 logs` (see the skill's `logs.md`). Rollback: `aws amplify
 | production | (not deployed yet) | `aws amplifygen3 deploy -e production --app nabira`, only with the owner's go-ahead |
 
 Post-deploy smoke test (13 Dec, preview): all 7 pages 200; showcase ticks; sandbox cement cycle completed (Suame, GHS 7,520, saved GHS 320, PO-0001 received, stock 120); cross-browser sandbox → 403; showcase write → 403; Data API on every table → `42501`; cookie HttpOnly + Secure.
+
+## Owner account
+
+The `/owner` page signs in with Amplify Gen 3 auth (invite-only: public sign-up is off in `amplify.jsonc`). Owners are listed in `NABIRA_OWNER_EMAILS`.
+
+```bash
+# create an account with a password nobody sees; the owner sets theirs via "Set or reset password" on /owner
+printf %s "$(openssl rand -base64 24)" | aws amplifygen3 backend user create --env preview --app nabira --email <email> --email-verified
+# local stack (reset emails land in Mailpit: aws amplifygen3 local status shows its URL)
+printf %s "$(openssl rand -base64 24)" | aws amplifygen3 local backend user create --email <email> --email-verified
+```
+Preview owner created 13 Dec 2026 for worlako@inceptionforce.com.
 
 ## Keep-alive
 

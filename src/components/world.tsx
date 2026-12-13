@@ -22,6 +22,8 @@ interface WorldContextValue {
   /** Throws away the current sandbox and creates a fresh one. */
   newSandbox: () => Promise<void>;
   busy: boolean;
+  /** Why the last sandbox action failed (rate limit, network), for the top bar. */
+  error: string | null;
 }
 
 const WorldContext = createContext<WorldContextValue | null>(null);
@@ -49,6 +51,7 @@ function WorldStateProvider({ children }: { children: ReactNode }) {
   const [sandboxId, setSandboxId] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -72,12 +75,15 @@ function WorldStateProvider({ children }: { children: ReactNode }) {
 
   const create = useCallback(async () => {
     setBusy(true);
+    setError(null);
     try {
       const r = await api<{ world_id: string }>("/api/sandbox", { method: "POST" });
       queryClient.removeQueries();
       setSandboxId(r.world_id);
       setMode("sandbox");
       writeMode("sandbox");
+    } catch (e) {
+      setError((e as Error).message || "Couldn't create a sandbox. Try again.");
     } finally {
       setBusy(false);
     }
@@ -104,8 +110,9 @@ function WorldStateProvider({ children }: { children: ReactNode }) {
       openSandbox,
       newSandbox: create,
       busy,
+      error,
     };
-  }, [mode, sandboxId, ready, showShowcase, openSandbox, create, busy]);
+  }, [mode, sandboxId, ready, showShowcase, openSandbox, create, busy, error]);
 
   return <WorldContext.Provider value={value}>{children}</WorldContext.Provider>;
 }

@@ -26,7 +26,7 @@ export async function createItem(worldId: string, input: NewItem, actor: string)
   if (input.target_level <= input.reorder_point) throw new ConflictError("Target level must be above the reorder point");
   return withTx(async (db) => {
     const sku = input.sku.trim().toUpperCase();
-    const exists = await db.query(`select 1 from public.items where world_id = $1 and sku = $2`, [worldId, sku]);
+    const exists = await db.query(`select 1 from public.items where world_id = $1 and source = 'internal' and sku = $2 and archived_at is null`, [worldId, sku]);
     if (exists.rowCount) throw new ConflictError(`An item with SKU ${sku} already exists`);
     const consumption = input.consumption_qty ?? Math.max(1, Math.round(input.target_level * 0.1));
     const r = await db.query<{ id: string }>(

@@ -18,9 +18,12 @@ aws amplifygen3 local run  # Postgres + auth in Docker, migrations, then the dev
 ```
 
 ```bash
-npm test                   # domain unit tests
-npm run test:integration   # engine against the local Postgres
+npm test                   # unit tests (domain, CSV, Zoho client with a fake Zoho)
+npm run test:integration   # engine, CSV and Zoho connector against the local Postgres
+npm run test:e2e           # real-browser smoke test (uses your installed Chrome)
 ```
+
+**Live preview:** https://preview-fwz3--nabira.amplify.app
 
 Docker production test, deploy, and troubleshooting: [docs/10-runbook.md](docs/10-runbook.md).
 

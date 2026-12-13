@@ -85,7 +85,7 @@ Amplify Gen 3 has **no cron, no background jobs and no WebSockets**, so time mov
     where id = $1 and (last_tick_at is null or last_tick_at <= now() - tick_interval)
    returning *
    ```
-   The row lock means 50 concurrent viewers produce **one** tick (tested).
+   The row lock means 50 concurrent viewers produce **one** tick (tested). Background ticks claim with `FOR UPDATE SKIP LOCKED`, so while a tick is busy (AI calls take seconds) other viewers return at once instead of queueing; deliberate actions (Sell once, Step) wait for the lock, so a click is never dropped (tested).
 3. Within that transaction: consume (if the simulator is running), evaluate inventory, then advance each due run by one step.
 4. Each step sets `next_action_at = now + stepDelayMs`, so steps are spread out and visible on the canvas.
 
@@ -99,6 +99,8 @@ No viewers means no ticks, which means no database compute, which keeps us insid
 - **Secrets** (Zoho client secret, encryption key) live in Amplify Gen 3 secrets (`aws amplifygen3 var set --secret`). OAuth tokens are AES-256-GCM encrypted before they are written to `private.integration_secrets`.
 - **Supplier floor prices** (the simulated suppliers' negotiation limit) are never returned by the API.
 - **Bedrock routes** are public URLs: chat is rate-limited per IP hash per hour, and the deterministic flow never depends on the model.
+- **HTTP headers** (`next.config.ts`): `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options: DENY`, `Permissions-Policy` everywhere; in production also a Content-Security-Policy (same-origin, plus the Amplify backend for the owner sign-in; `frame-ancestors 'none'`, `object-src 'none'`) and HSTS.
+- **AI spend**: the engine's own AI calls draw from an hourly budget per world (`NABIRA_AI_CALLS_PER_HOUR_SHOWCASE` 60, `…_SANDBOX` 40); over budget it uses the rules parser and templates. Chat and notes are rate-limited per visitor.
 - **Purchases**: no PO without an approval record (checked again at order time); one PO per run, enforced by the unique `idempotency_key`.
 
 ## Deployed vs local

@@ -99,7 +99,7 @@ async function seedWorld(db: Db, worldId: string): Promise<void> {
       `insert into public.items (world_id, source, name, sku, category, unit, source_qty, available_qty,
                                  reorder_point, target_level, consumption_qty, unit_cost, currency)
        values ($1,'internal',$2,$3,$4,$5,$6,$6,$7,$8,$9,$10,'GHS')
-       on conflict (world_id, sku) do nothing`,
+       on conflict (world_id, source, sku) where archived_at is null do nothing`,
       [worldId, it.name, it.sku, it.category, it.unit, it.qty, it.reorderPoint, it.targetLevel, it.consumptionQty, it.unitCost],
     );
   }

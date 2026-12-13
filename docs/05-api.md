@@ -342,18 +342,45 @@ Archives the item (history kept) → `{ "archived": true }`. **409** while a run
 | `GET /api/w/:world/agents/:agentId` | One agent + stats + `policy` (the world's approval mode, limits, strategy, weights, negotiation) |
 | Activity | `GET /api/w/:world/events?actor=procurement_agent` |
 
-### 🔜 Agent AI (Phase 3)
+### ✅ `POST /api/w/:world/agents/:agentId/chat` ("Try it", read access, showcase too)
+```json
+{ "messages": [
+  { "role": "user", "content": "Why did you pick that supplier for cement?" }
+] }
+```
+→
+```json
+{ "reply": "For run #1 … **Suame Cement Depot** … saved **GHS 320.00** …", "tools_used": ["list_runs", "get_run"], "ms": 8315 }
+```
+The browser keeps the conversation: 1–12 turns, first and last from the user, each ≤ 2,000 characters. `reply` is light Markdown (bold, lists). **400** for the simulator; **503** `ai_disabled`; **429** `rate_limited` after `NABIRA_CHAT_PER_HOUR` (30) per IP hash per hour.
+
+### ✅ `POST /api/w/:world/runs/:runId/explain` (read access)
+→ `{ "text": "Suame Cement Depot came out on top …", "model": "us.anthropic.claude-opus-5-5", "cached": true }`, or `{ "text": null, "reason": "no_recommendation" | "ai_disabled" | "unavailable" }`. Generated once per (winner, price, strategy, decision) and stored on the run; 120 generations per IP hash per hour.
+
+`POST /api/sandbox` is also rate-limited: `NABIRA_SANDBOXES_PER_HOUR` (10) per IP hash. `GET /api/health` reports `"ai": true|false`.
+
+### Planned AI
 | Route | Purpose |
 |---|---|
-| `POST /api/w/:world/agents/:agentId/chat` | "Try it": `{ "message": "Why did you pick Suame?" }` → streamed text (`text/plain` chunks). The agent answers using read-only tools over this world's data. Rate limit `NABIRA_CHAT_PER_HOUR` per IP hash |
-| `POST /api/w/:world/runs/:runId/explain` | Cached AI explanation of the recommendation → `{ "text": "…", "model": "…", "cached": true }` |
+| `POST /api/w/:world/agents/:agentId/chat` (streaming) | Token streaming for "Try it" (Phase 5 polish; today the reply arrives whole) |
 
-### 🔜 Integrations (Phase 4), see [08-integrations.md](08-integrations.md)
+### ✅ Integrations, see [08-integrations.md](08-integrations.md)
+
 | Route | Who | Purpose |
 |---|---|---|
-| `GET /api/integrations` | anyone | Connector catalogue + status for the current world (Zoho, CSV, coming-soon list) |
-| `POST /api/w/:world/integrations/csv` | sandbox | `multipart/form-data` with `file` (≤ 1 MB, ≤ 500 rows) → `{ imported, skipped, errors[] }` |
-| `GET /api/integrations/zoho/connect` | owner | 302 to Zoho's OAuth consent with a signed `state` |
-| `GET /api/integrations/zoho/callback` | Zoho | Exchanges the code, stores encrypted tokens, picks the organization, initial sync |
-| `POST /api/integrations/zoho/sync` | owner | Manual sync → `{ items, vendors, duration_ms }` |
-| `DELETE /api/integrations/zoho` | owner | Revoke the token, delete secrets, return the showcase to demo data |
+| `GET /api/w/:world/integrations` | read | `{ active_source, integrations: [{provider: "internal", status, items}, {provider: "zoho_inventory", status, configured, org_name, last_synced_at, last_sync_result, last_error, items}, {provider: "csv", status, file, last_synced_at, last_sync_result, items}] }` |
+| `POST /api/w/:world/integrations/csv` | sandbox | `multipart/form-data` (`file`, `activate`) or JSON `{ csv, filename?, activate? }` → `{ imported, updated, archived, kept_with_active_runs, offers_created, unsourceable, activated, not_activated_reason, warnings[], errors[], rows }`. **422** `invalid_csv` with `errors[]` when no row is valid; **413** over 1 MB; 30 imports/hour |
+| `DELETE /api/w/:world/integrations/csv` | sandbox | Archive CSV items, back to internal → `{ disconnected: true }`; **409** while a CSV item's run is active |
+| `GET /api/integrations/zoho/connect` | owner | 302 to Zoho consent with signed `state` (showcase world) |
+| `GET /api/integrations/zoho/callback` | Zoho | Verifies state + owner, exchanges the code, picks the org, first sync → 302 `/owner?zoho=connected&org=…&items=…` or `/owner?zoho_error=…` |
+| `POST /api/integrations/zoho/sync` | owner | → `{ items, new_items, vendors, archived, offers_created, stock_unknown[], ms }` |
+| `DELETE /api/integrations/zoho` | owner | Revoke, delete secrets, archive Zoho items, showcase back to internal |
+
+### ✅ Owner
+| Route | Purpose |
+|---|---|
+| `GET /api/owner/me` | `{ owner: {id, email} \| null, zoho_configured }`: reads the Amplify auth session cookie; owners are `NABIRA_OWNER_EMAILS` |
+| `POST /api/owner/showcase-source` | `{ source: "internal" \| "zoho_inventory" }`; Zoho must be connected, no active runs |
+| `POST /api/owner/showcase-reset` | Reseed the showcase |
+
+Owner-only routes answer **401** `owner_only` without a session. Zoho failures come back as `zoho_<code>` errors.

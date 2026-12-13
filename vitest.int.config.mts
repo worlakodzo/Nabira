@@ -8,5 +8,7 @@ export default defineConfig({
     fileParallelism: false,
     testTimeout: 30000,
     hookTimeout: 30000,
+    // deterministic engine tests: never call Bedrock
+    env: { AI_ENABLED: "false" },
   },
 });
