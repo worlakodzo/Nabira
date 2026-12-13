@@ -71,6 +71,37 @@ await check("How this works can be hidden and reopened", async () => {
   }
 });
 
+await check("Sidebar: rail at 1440px, peeks on hover, pins and remembers", async () => {
+  const side = page.locator("aside.nb-side");
+  const width = async () => Math.round((await side.boundingBox()).width);
+  await page.evaluate(() => localStorage.removeItem("nabira.sidebar"));
+  await page.reload();
+  await side.waitFor();
+  if ((await page.evaluate(() => document.documentElement.dataset.sidebar)) !== "collapsed") throw new Error("not collapsed by default at 1440px");
+  if ((await width()) > 70) throw new Error(`rail is ${await width()}px wide`);
+  await side.hover();
+  await page.waitForTimeout(500);
+  if ((await width()) < 230) throw new Error("did not peek on hover");
+  await page.getByRole("button", { name: "Pin sidebar open" }).click();
+  await page.mouse.move(900, 500);
+  await page.waitForTimeout(500);
+  if ((await width()) < 230) throw new Error("pinned sidebar closed");
+  await page.reload();
+  if ((await page.evaluate(() => document.documentElement.dataset.sidebar)) !== "pinned") throw new Error("pin not remembered");
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  await page.mouse.move(900, 500);
+  await page.waitForTimeout(500);
+  if ((await width()) > 70) throw new Error("did not collapse");
+});
+
+await check("Sidebar: pinned by default on a large screen (1600px)", async () => {
+  const big = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+  await big.goto(BASE);
+  const mode = await big.evaluate(() => document.documentElement.dataset.sidebar);
+  await big.close();
+  if (mode !== "pinned") throw new Error(`expected pinned, got ${mode}`);
+});
+
 await check("Theme switch sets dark and back to light", async () => {
   await page.getByRole("radio", { name: "Dark" }).click();
   if ((await page.evaluate(() => document.documentElement.dataset.theme)) !== "dark") throw new Error("not dark");
@@ -160,7 +191,7 @@ await check("Import a CSV from Integrations", async () => {
 });
 
 await check("Settings: switch to fully autonomous and back to internal inventory", async () => {
-  await page.getByRole("button", { name: "Settings" }).first().click();
+  await page.locator("header").getByRole("button", { name: "Settings" }).click();
   const d = page.getByRole("dialog");
   await d.getByRole("radio", { name: /Nabira inventory/ }).click();
   await d.getByRole("button", { name: /Approvals/ }).click();
