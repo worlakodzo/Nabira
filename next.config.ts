@@ -44,6 +44,8 @@ const nextConfig: NextConfig = {
     AMPLIFY_BACKEND_URL: process.env.AMPLIFY_BACKEND_URL,
     AMPLIFY_BACKEND_PUBLISHABLE_KEY: process.env.AMPLIFY_BACKEND_PUBLISHABLE_KEY,
   },
+  // Dev-only badge: keep it off the collapsed sidebar's bottom-left icons.
+  devIndicators: { position: "bottom-right" },
   headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

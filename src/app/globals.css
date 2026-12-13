@@ -87,3 +87,20 @@ body {
   background-size: 16px 16px;
   animation: nabira-stripes .8s linear infinite;
 }
+
+/* Sidebar (docs/09-ui.md "Shell"): a 60px icon rail when collapsed, 240px when pinned.
+   html[data-sidebar] is set before first paint (layout.tsx); hovering the rail sets
+   data-peek on the panel, which floats over the page without moving it. */
+.nb-side-space { width: 3.75rem; }
+html[data-sidebar="pinned"] .nb-side-space { width: 15rem; }
+.nb-side { width: 3.75rem; transition: width 0.18s ease, box-shadow 0.18s ease; }
+html[data-sidebar="pinned"] .nb-side,
+.nb-side[data-peek="true"] { width: 15rem; }
+html[data-sidebar="collapsed"] .nb-side[data-peek="true"] { box-shadow: 10px 0 28px rgb(0 0 0 / 0.12); }
+.nb-label { display: none; }
+html[data-sidebar="pinned"] .nb-side .nb-label,
+.nb-side[data-peek="true"] .nb-label,
+.nb-drawer .nb-label { display: revert; }
+html[data-sidebar="pinned"] .nb-side .nb-rail-only,
+.nb-side[data-peek="true"] .nb-rail-only,
+.nb-drawer .nb-rail-only { display: none; }
