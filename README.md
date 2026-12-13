@@ -23,7 +23,7 @@ npm run test:integration   # engine, CSV and Zoho connector against the local Po
 npm run test:e2e           # real-browser smoke test (uses your installed Chrome)
 ```
 
-**Live preview:** https://preview-fwz3--nabira.amplify.app
+**Live app:** https://nabira.amplify.app · preview: https://preview-fwz3--nabira.amplify.app
 
 Docker production test, deploy, and troubleshooting: [docs/10-runbook.md](docs/10-runbook.md).
 

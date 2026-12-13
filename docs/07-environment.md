@@ -95,4 +95,4 @@ See `.env.example` for a local template.
 | `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET` | **not set yet**: owner creates the Zoho API client ([08-integrations.md](08-integrations.md#setting-it-up-owner-once)) |
 | `BEDROCK_REGION` | from the `nabira_ai` Bedrock integration (us-east-1) |
 
-`aws amplifygen3 var list -e preview --app nabira --all` shows them. Production needs the same set (and `integration connect bedrock … --env production`) before its first deploy.
+`aws amplifygen3 var list -e preview --app nabira --all` shows them. **Production has the same set** (13 Dec 2026), with its own random `NABIRA_IP_SALT` and `NABIRA_ENCRYPTION_KEY`; the `nabira_ai` Bedrock integration is connected to both environments.

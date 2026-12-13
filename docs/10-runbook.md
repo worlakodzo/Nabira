@@ -95,7 +95,9 @@ Logs: `aws amplifygen3 logs` (see the skill's `logs.md`). Rollback: `aws amplify
 | Environment | URL | Notes |
 |---|---|---|
 | preview | https://preview-fwz3--nabira.amplify.app | First deployed 13 Dec 2026 (`bv5p74rrev`), us-east-1, backend branch `source-upload` |
-| production | (not deployed yet) | `aws amplifygen3 deploy -e production --app nabira`, only with the owner's go-ahead |
+| **production** | **https://nabira.amplify.app** | First deployed 13 Dec 2026 (`wpopbj6oni`) with the owner's go-ahead; backend branch `production`, own database (3 migrations). Redeploy: `aws amplifygen3 deploy -e production --app nabira`, only with the owner's go-ahead |
+
+Production check (13 Dec): `/api/health` ai=true; Data API `42501`; sign-up `EMAIL_PASSWORD_SIGN_UP_DISABLED`; CSP present; AI chat answered from production data; **e2e 12/12** (`BASE_URL=https://nabira.amplify.app npm run test:e2e`).
 
 Post-deploy smoke test (13 Dec, preview): all 7 pages 200; showcase ticks; sandbox cement cycle completed (Suame, GHS 7,520, saved GHS 320, PO-0001 received, stock 120); cross-browser sandbox → 403; showcase write → 403; Data API on every table → `42501`; cookie HttpOnly + Secure.
 

@@ -91,3 +91,16 @@ aws amplifygen3 deploy --app nabira
 |---|---|
 | `amplify.jsonc` has no headers setting; set security headers (CSP, HSTS, X-Frame-Options) from the framework, and a CSP must allow the backend's URL in `connect-src` | `next.config.ts` `headers()` with a production CSP whose `connect-src` includes the Amplify backend origin |
 | Debug deployed issues from evidence | Real-browser e2e (`npm run test:e2e`) run against the preview URL after each deploy |
+
+## 13 Dec 2026: production
+
+| What the Amplify skill told us | What we did |
+|---|---|
+| Production deploys only with the owner's explicit go-ahead | Owner said "go ahead with production deploy" |
+| Connect an existing integration to another environment with the bare form | `aws amplifygen3 integration connect --name nabira_ai --app nabira --env production` |
+| Variables are per environment and take effect on deploy; `.env.local` is never deployed | Same variables as preview, fresh secrets |
+| Each environment has its own backend branch and database; `deploy` applies `migrations/` and checks `/health` | 3 migrations applied, backend READY, https://nabira.amplify.app answered 200 |
+
+```
+aws amplifygen3 deploy -e production --app nabira    # → https://nabira.amplify.app
+```
