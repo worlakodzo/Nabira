@@ -6,7 +6,6 @@ It is our entry for the AWS **"Amplify Your Ideas"** hackathon (due **15 Jan 202
 
 | # | Document | Read it for |
 |---|---|---|
-| 00 | [implementation-doc.md](implementation-doc.md) | The original product spec. Still the source of the business rules; the docs below record where we changed it and why |
 | 01 | [01-product.md](01-product.md) | Who it's for, the story, how it maps to the judging criteria, decisions vs the original spec |
 | 02 | [02-architecture.md](02-architecture.md) | Stack, modules, worlds, the lazy tick, security model |
 | 03 | [03-domain.md](03-domain.md) | State machine, formulas, scoring, negotiation, approval policy, simulator |
