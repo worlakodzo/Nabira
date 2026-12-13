@@ -185,6 +185,7 @@ export interface RunDetail {
     routeReason?: string;
   } | null;
   recommended_supplier: { id: string; name: string } | null;
+  ai: { explanation?: { key: string; text: string; model: string } };
   started_at: string;
   completed_at: string | null;
   state_entered_at: string;

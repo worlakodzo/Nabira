@@ -47,56 +47,53 @@ The sync service (`connectors/sync.ts`) normalizes into `items` and `suppliers`.
 3. **Approved showcase purchases** create **draft POs in Zoho** (capped by `ZOHO_DAILY_PO_CAP`). Sandboxes never write to Zoho.
 4. The Inventory page reads **our synced copy**, never Zoho live per request. Sync runs at most every `ZOHO_SYNC_MINUTES`, triggered by the showcase tick, or on "Sync now" (owner).
 
-## Zoho Inventory
+## Zoho Inventory ✅ built (tested against a fake Zoho; live test pending a Zoho org)
 
-> ⚠️ **Verify every item below against the official docs before writing code** (https://www.zoho.com/inventory/api/v1/ and https://www.zoho.com/accounts/protocol/oauth.html). The items marked *to verify* are from memory, not checked. Record the verified value and the date here.
+**Plan:** Zoho Inventory has a **forever-free plan** (50 orders/month, 1 user, 1,000 API calls/day) after its 14-day trial ([pricing](https://www.zoho.com/inventory/pricing/), checked 13 Dec 2026), so a connection can stay live through judging.
 
-| Topic | Expected | Status |
+### Verified API facts (Zoho docs, 13 Dec 2026)
+
+| Topic | Fact | Source |
 |---|---|---|
-| OAuth | Authorization-code flow; `https://{accounts}/oauth/v2/auth` → `/oauth/v2/token`; `access_type=offline` for a refresh token; `prompt=consent` | to verify |
-| Data centres | Accounts and API hosts differ per region (`.com`, `.eu`, `.in`, `.com.au`, `.jp`, `.ca`, `.sa`). The token response includes `api_domain` | to verify |
-| Access token lifetime | ~1 hour; refresh with `grant_type=refresh_token` | to verify |
-| Revoke | `POST /oauth/v2/token/revoke?token=<refresh>` | to verify |
-| API base | `https://{api_domain}/inventory/v1/` with `organization_id` query param and `Authorization: Zoho-oauthtoken <token>` | to verify |
-| Organizations | `GET /organizations` | to verify |
-| Items | `GET /items` (paged: `page`, `per_page`; `page_context.has_more_page`) | to verify |
-| Vendors | `GET /contacts?contact_type=vendor` | to verify |
-| Purchase orders | `POST /purchaseorders` (`vendor_id`, `line_items[{item_id, quantity, rate}]`, `reference_number`); created as draft unless issued | to verify |
-| Receive | `POST /purchasereceives` against a PO. **Not used by Nabira** (receipts stay in Zoho) | to verify |
-| Scopes (least privilege) | `ZohoInventory.items.READ`, `ZohoInventory.contacts.READ`, `ZohoInventory.purchaseorders.CREATE`, `ZohoInventory.purchaseorders.READ`, `ZohoInventory.settings.READ` (organizations) | to verify |
-| Rate limits | Per-org daily call limits by plan, plus a per-minute limit | to verify the exact numbers for our plan |
+| Authorize | `GET {accounts}/oauth/v2/auth?response_type=code&client_id&scope&redirect_uri&access_type=offline&prompt=consent&state` | Accounts: web-apps/authorization |
+| Token | `POST {accounts}/oauth/v2/token` (`grant_type=authorization_code`, `code`, `client_id`, `client_secret`, `redirect_uri`) → `access_token`, `refresh_token` (only with `access_type=offline`), `api_domain`, `expires_in` = 3600 | Accounts: web-apps/access-token |
+| Refresh | Same endpoint, `grant_type=refresh_token`; no new refresh token; ≤ 10 access tokens per 10 min per refresh token | access-token-expiry |
+| Revoke | `POST {accounts}/oauth/v2/revoke/token` with `Authorization: Basic base64(id:secret)`, `token`, `token_type=refresh_token` | revoke-refresh-token |
+| Multi-DC | The redirect carries `accounts-server`; use it for token calls. Hosts: accounts.zoho.com / .eu / .in / .com.au / .jp / zohocloud.ca / .sa / .uk. Enable multi-DC on the client in the API console | multi-dc |
+| API | `https://www.zohoapis.<dc>/inventory/v1/…?organization_id=…`, header `Authorization: Zoho-oauthtoken <token>`; body errors `{code, message}`, `code: 0` = success | items, contacts |
+| Scopes | `ZohoInventory.items.READ`, `ZohoInventory.contacts.READ`, `ZohoInventory.purchaseorders.CREATE`, `ZohoInventory.purchaseorders.READ`, `ZohoInventory.settings.READ` (comma-separated) | per-endpoint pages |
+| Items | `GET /items` with `page`, `per_page` (default 200), `filter_by=Status.Active`; `page_context.has_more_page` | items, pagination |
+| Vendors | `GET /contacts` has **no vendor filter**; filter `contact_type == "vendor"` ourselves | contacts |
+| Purchase order | `POST /purchaseorders` with `vendor_id`, `line_items[{item_id, quantity, rate}]`, `reference_number`; response `purchaseorder.{purchaseorder_id, purchaseorder_number}` | purchaseorders |
+| Limits | 100 requests/min per org; 1,000/day on Free; 429 when exceeded | introduction |
 
-### OAuth flow
+**Still to confirm on a real org** (the docs disagree): where stock lives on `/items` (`available_stock` vs `stock_on_hand` vs per-location; `stockOf()` tries each), whether `purchaseorder_number` is auto-generated (we rely on auto-numbering), and a new PO's default status (draft vs issued).
 
-```
-Owner → GET /api/integrations/zoho/connect
-      ← 302 https://{accounts}/oauth/v2/auth?client_id&scope&redirect_uri&response_type=code&access_type=offline&prompt=consent&state=<signed: world, nonce, exp>
-Zoho  → GET /api/integrations/zoho/callback?code&state&accounts-server
-      → verify state (HMAC with NABIRA_ENCRYPTION_KEY, 10-minute expiry, nonce single-use)
-      → POST {accounts}/oauth/v2/token (code → access + refresh)
-      → encrypt {refresh_token, access_token, expires_at, api_domain} → private.integration_secrets
-      → GET /organizations → pick the first (or ask if several) → integrations row
-      → initial sync → 302 /integrations?connected=zoho
-```
+### How it works
 
-### Error handling
+- **Owner only.** Connect, sync and disconnect need the workspace owner, signed in with Amplify Gen 3 auth (invite-only, `NABIRA_OWNER_EMAILS`). Judges never sign in; they see the result.
+- **Showcase only.** The connection belongs to the live showcase; sandboxes never touch Zoho.
+- **Tokens** are AES-256-GCM encrypted (`NABIRA_ENCRYPTION_KEY`) in `private.integration_secrets`; never logged, never sent to the browser. OAuth `state` is HMAC-signed, expires in 10 minutes, and must match the signed-in owner.
+- **Sync** (on connect, "Sync now", and automatically at most every `ZOHO_SYNC_MINUTES` on the showcase's ticks):
+  - items → `items` with `source = zoho` (SKU from `sku`, else `item_id`); `source_qty` = Zoho stock; on first sight `available_qty` = Zoho stock and thresholds come from `reorder_level` (or 40% / 120%). Later syncs update `source_qty`, name, unit and cost, **never** `available_qty` or thresholds (those are Nabira's simulated balance and settings).
+  - vendors → `suppliers` with `source = zoho` and `external_vendor_id`: **real vendor names, simulated quoting** (offers generated around each item's `purchase_rate`).
+  - items gone from Zoho are archived (unless a run is restocking them).
+- **Purchase orders:** when the showcase's source is Zoho and the winning supplier is a Zoho vendor, an approved purchase is also created in Zoho (`reference_number` = our PO number), capped by `ZOHO_DAILY_PO_CAP`. Failures are recorded on the PO (`external_error`) and never stop the run. Goods receipt stays in Zoho; Nabira never changes Zoho stock.
+- **Disconnect** revokes the refresh token, deletes the secrets, archives Zoho items and returns the showcase to the internal inventory (refused while a Zoho run is active).
 
-| Case | Behaviour |
-|---|---|
-| Access token expired | Refresh once, retry once |
-| Refresh token revoked or invalid | `integrations.status = error` with message "Reconnect Zoho"; the showcase falls back to its last synced items |
-| 429 / rate limit | Back off; skip automatic sync until the next window; never fail a run because of it |
-| PO creation fails | Run continues with the simulated PO; `purchase_orders.external_error` is shown in the run detail with a "Retry in Zoho" action (owner) |
-| Vendor not in Zoho | Create the PO against the matching Zoho vendor by name, else record "No matching vendor in Zoho" and keep the simulated PO |
+### Setting it up (owner, once)
 
-Never log tokens. Log Zoho request ids and HTTP statuses only.
+1. Create a Zoho Inventory organization (free plan) and add a few items (with purchase rates) and 2+ vendors.
+2. Zoho API console (https://api-console.zoho.com) → **Server-based Applications** → redirect URI `https://preview-fwz3--nabira.amplify.app/api/integrations/zoho/callback` (one per environment). Enable multi-DC if you're outside the US DC.
+3. `aws amplifygen3 var set ZOHO_CLIENT_ID <id> -e preview`, and `printf %s "<secret>" | aws amplifygen3 var set ZOHO_CLIENT_SECRET --secret -e preview`; deploy.
+4. Sign in at `/owner` → **Connect Zoho Inventory** → approve → items sync → optionally **Use Zoho** for the showcase.
 
 ### Tests
-Mock `fetch` with recorded Zoho-shaped responses (`src/server/connectors/zoho/__fixtures__`): OAuth exchange, refresh, items paging, vendors, PO create, 401 → refresh → retry, 429. No test calls real Zoho.
+`client.test.ts` (fake Zoho, unit): consent URL, code exchange at the DC Zoho named, refusing unknown accounts servers, refresh-on-401, paging, vendor filtering, PO payload, error bodies, stock-field fallbacks. `zoho.int.test.ts` (fake Zoho, real Postgres): connect + encrypted tokens, sync, re-sync keeps the simulated balance, PO mirrored with the right vendor, disconnect.
 
-## CSV connector
+## CSV connector ✅ built
 
-For judges' own data, inside their sandbox only.
+For judges' own data, inside their sandbox only (Integrations → **Upload CSV**, or `POST /api/w/:world/integrations/csv`).
 
 ```
 sku,name,unit,quantity,reorder_point,target_level,unit_cost,consumption_qty
@@ -104,7 +101,10 @@ CEM-001,Portland cement 50kg,bags,100,40,120,92,15
 ```
 - Required: `sku`, `name`, `quantity`. Defaults: `unit=unit`, `reorder_point=round(quantity×0.4)`, `target_level=round(quantity×1.2)`, `consumption_qty=max(1, round(quantity×0.1))`.
 - ≤ 1 MB, ≤ 500 rows, UTF-8, comma or semicolon separated. Errors are reported by line number.
-- Imported items get `source = csv`. Suppliers stay simulated. For SKUs no seeded supplier sells, the sandbox generates three simulated offers around `unit_cost` (±10%, deterministic from the SKU) so the agents still have something to source.
+- Header aliases are accepted (`code`→sku, `qty`/`stock`→quantity, `cost`/`price`→unit_cost, `min`/`max`, …). Invalid rows are reported by line and skipped; valid rows import.
+- Imported items get `source = csv`. **Re-importing** updates matching SKUs and archives items missing from the new file (except ones a run is restocking).
+- SKUs no supplier sells get three simulated offers around `unit_cost` (deterministic per SKU). Items without a `unit_cost` can't be priced and are reported as unsourceable.
+- "Make it the active inventory" switches the sandbox to the CSV (only with no active runs). **Stop using CSV** archives its items and returns to the internal inventory.
 
 ## Coming soon (shown honestly as "Planned")
 ERPNext, Odoo, QuickBooks Online, Microsoft Dynamics 365 Business Central, SAP Business One, Sage, NetSuite. Each needs only a new `InventoryConnector` implementation.

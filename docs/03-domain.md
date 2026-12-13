@@ -64,7 +64,7 @@ Handoff payload (`runs.request`):
 Every supplier with an offer for the SKU whose status is not `blocked`. `on_hold` suppliers are quoted but always need a human approver.
 
 ### Quote reading
-Each simulated supplier replies in a different style (`src/domain/suppliers.ts`):
+(See "Where the AI works" for the AI side.) Each simulated supplier replies in a different style (`src/domain/suppliers.ts`):
 
 | Tone | Example |
 |---|---|
@@ -131,6 +131,23 @@ Settings saved before modes existed keep their meaning: `autoApproveLimit = 0` �
 
 ### Goods receipt
 Always a separate step. Creating a PO never adds stock. Sandbox: the visitor clicks **Confirm receipt** (optionally with a partial quantity). Showcase: a *simulated receiving clerk* confirms once the lead time has passed. In connected mode only the simulated balance changes; live Zoho stock changes only through Zoho's own purchase-receive ([08-integrations.md](08-integrations.md)).
+
+## Where the AI works (Claude Opus 5.5 on Amazon Bedrock)
+
+The AI does the language work; the engine keeps every number and decision. All of it is optional: with `AI_ENABLED=false`, or on any failure, timeout (`AI_TIMEOUT_MS`, 8 s) or refusal, the deterministic fallback runs and the workflow carries on.
+
+| Job | Where | How it's kept honest | Fallback |
+|---|---|---|---|
+| **Read supplier quotes** | `agents/quoteParsing.ts` | Structured output with a zod schema (`messages.parse` + `zodOutputFormat`); `null` for anything not stated; must be complete, positive and in GHS. Supplier text is wrapped in `<supplier_reply>` and treated as data | Rules parser (`domain/quoteParser.ts`) |
+| **Write the negotiation message** | `agents/writing.ts` | Given the exact prices; the text must contain both figures or it's discarded. Event `negotiation_sent.data.written_by` = `ai` / `template` | Template |
+| **Explain the recommendation** ("Procurement Agent's note") | `agents/writing.ts`, `POST /runs/:id/explain` | Given only the ranking JSON and the run's stage; told the ranking is the engine's. Cached on `runs.ai.explanation`, keyed by winner + price + strategy + decision | Hidden |
+| **Answer questions** ("Try it") | `agents/chat.ts` | Tool runner with **read-only** tools: `list_items`, `list_runs`, `get_run`, `list_suppliers`, `get_overview`. Max 6 tool rounds; the browser holds the history (≤ 12 turns) | 503 `ai_disabled` |
+
+Not AI, on purpose: the reorder check, quantities, the ranking, the negotiation outcome (the simulated supplier's floor price), approval routing, POs, receipts.
+
+Effort is `low` everywhere (Opus 5.5 always thinks; low effort keeps calls at about 2–4 s). The round-2 negotiation reply carries only a price, so the rules parser reads it.
+
+**Bedrock endpoint:** `NABIRA_BEDROCK_API=mantle` (Bedrock's Messages API, `anthropic.claude-opus-5-5`) or `runtime` (classic InvokeModel, inference profile `us.anthropic.claude-opus-5-5`). The Amplify Bedrock integration's role allows InvokeModel but **not** `bedrock-mantle:CreateInference`, so **deployed environments use `runtime`**. Locally, either works with a Bedrock API key.
 
 ## Consumption Simulator (deterministic, not AI)
 

@@ -216,4 +216,13 @@ describe("other paths", () => {
     expect(run.recommendation.route).toBe("human");
     expect(run.recommendation.routeReason).toMatch(/daily cap/);
   });
+
+  it("a deliberate sale during a background tick waits instead of being dropped", async () => {
+    const world = await newWorld();
+    const item = await cement(world);
+    await query(`update public.worlds set tick_interval_ms = 1000, last_tick_at = null where id = $1`, [world]);
+    // a background tick and four quick sales, all at once
+    await Promise.all([tick(world), ...Array.from({ length: 4 }, () => tick(world, { consumeItemId: item.id }))]);
+    expect(Number((await cement(world)).available_qty)).toBe(40); // 100 − 4 × 15
+  });
 });

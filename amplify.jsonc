@@ -9,5 +9,16 @@
     "build": "npx @aws-amplifygen3/adapter-nextjs",
     "output_directory": ".amplify"
   },
-  "backend": {}
+  "backend": {
+    "auth": {
+      // Only the workspace owner signs in (to connect Zoho, reset the showcase).
+      // Visitors never need an account. Accounts are created with `backend user create`.
+      "appName": "Nabira",
+      "emailAndPassword": {
+        "enabled": true,
+        "disableSignUp": true,
+        "minPasswordLength": 12
+      }
+    }
+  }
 }

@@ -87,6 +87,28 @@ export function usePurchaseOrders() {
   });
 }
 
+export interface IntegrationStatus {
+  provider: "internal" | "zoho_inventory" | "csv";
+  status: "connected" | "disconnected" | "error" | "syncing";
+  items: number;
+  configured?: boolean;
+  org_name?: string | null;
+  file?: string | null;
+  last_synced_at?: string | null;
+  last_sync_result?: Record<string, number> | null;
+  last_error?: string | null;
+}
+
+export function useIntegrations() {
+  const { worldId, ready } = useWorld();
+  return useQuery({
+    queryKey: ["world", worldId, "integrations"],
+    queryFn: () => api<{ active_source: string; integrations: IntegrationStatus[] }>(w(worldId, "/integrations")),
+    enabled: ready,
+    refetchInterval: 10000,
+  });
+}
+
 export function useAgents() {
   const { worldId, ready } = useWorld();
   return useQuery({

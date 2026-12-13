@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { ZodError, type ZodType } from "zod";
 import { ConflictError, NotFoundError } from "./engine/engine";
+import { ZohoError } from "./connectors/zoho/client";
 import { ensureShowcase, isSandboxId, SHOWCASE_ID } from "./worlds";
 import { query } from "./db";
 
@@ -26,6 +27,7 @@ export function handle<A extends unknown[]>(fn: (...args: A) => Promise<Response
       if (err instanceof ZodError) return fail(400, "invalid_request", err.issues.map((i) => `${i.path.join(".") || "body"}: ${i.message}`).join("; "));
       if (err instanceof NotFoundError) return fail(404, "not_found", err.message);
       if (err instanceof ConflictError) return fail(409, "conflict", err.message);
+      if (err instanceof ZohoError) return fail(err.status >= 400 && err.status < 600 ? err.status : 502, `zoho_${err.code}`, err.message);
       console.error("[api] unhandled", err);
       return fail(500, "internal", "Something went wrong. The error was logged.");
     }

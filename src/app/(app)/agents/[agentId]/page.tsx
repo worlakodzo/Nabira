@@ -2,13 +2,16 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useState } from "react";
-import { ArrowLeft, Bot, Info, MessageSquare, ScrollText, ShieldCheck, SlidersHorizontal, Workflow, Zap, Activity as ActivityIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, ArrowUp, Bot, Info, MessageSquare, ScrollText, ShieldCheck, SlidersHorizontal, Workflow, Zap, Activity as ActivityIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useAgent, useAgentActivity } from "@/lib/hooks";
 import { ACTOR_LABEL, ago, clock, money, strategyLabel } from "@/lib/format";
 import type { AgentDetail } from "@/lib/api";
-import { Badge, EmptyState, ErrorBanner, Skeleton, StatusIcon } from "@/components/ui";
+import { Badge, Button, EmptyState, ErrorBanner, Skeleton, StatusIcon } from "@/components/ui";
+import { Markdown } from "@/components/ui/Markdown";
+import { useWorld } from "@/components/world";
+import { api, w } from "@/lib/api";
 
 type Page = "overview" | "instructions" | "tools" | "permissions" | "triggers" | "handoffs";
 
@@ -328,24 +331,115 @@ function ActivityPanel({ actor }: { actor: string }) {
   );
 }
 
+interface Turn {
+  role: "user" | "assistant";
+  content: string;
+  tools?: string[];
+  error?: boolean;
+}
+
 function TryIt({ agent }: { agent: AgentDetail }) {
-  if (agent.kind === "deterministic")
-    return <EmptyState title="Nothing to chat with">The simulator is plain code, not an AI agent.</EmptyState>;
+  const { worldId } = useWorld();
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const endRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    // braces matter: scrollIntoView can return a Promise, and an effect may only return a cleanup function
+    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [turns, busy]);
+
+  if (agent.kind === "deterministic") return <EmptyState title="Nothing to chat with">The simulator is plain code, not an AI agent.</EmptyState>;
+
+  async function send(text: string) {
+    const question = text.trim();
+    if (!question || busy) return;
+    const history = [...turns.filter((t) => !t.error), { role: "user" as const, content: question }];
+    setTurns((t) => [...t, { role: "user", content: question }]);
+    setDraft("");
+    setBusy(true);
+    try {
+      const r = await api<{ reply: string; tools_used: string[] }>(w(worldId, `/agents/${agent.id}/chat`), {
+        method: "POST",
+        // the server accepts the last 12 turns, starting with a question
+        body: { messages: trimHistory(history).map(({ role, content }) => ({ role, content })) },
+      });
+      setTurns((t) => [...t, { role: "assistant", content: r.reply, tools: r.tools_used }]);
+    } catch (e) {
+      setTurns((t) => [...t, { role: "assistant", content: (e as Error).message, error: true }]);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <div className="flex flex-1 flex-col">
-      <EmptyState icon={<Bot className="h-7 w-7" />} title={`Ask the ${agent.name}`}>
-        It will answer from this world&apos;s live data using its read-only tools. Chat arrives with the Bedrock integration (Phase 3).
-      </EmptyState>
-      <div className="mt-auto space-y-2 border-t border-border p-3">
-        <div className="flex flex-wrap gap-1.5">
-          {agent.examples.map((e) => (
-            <span key={e} className="rounded-full border border-border px-2.5 py-1 text-xs text-muted">
-              {e}
-            </span>
-          ))}
-        </div>
-        <input disabled placeholder="Message this agent… (coming in Phase 3)" className="h-9 w-full rounded-full border border-border bg-surface-muted px-4 text-sm" />
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 lg:max-h-[calc(100vh-15rem)]">
+        {turns.length === 0 && (
+          <EmptyState icon={<Bot className="h-7 w-7" />} title={`Ask the ${agent.name}`}>
+            It answers from this world&apos;s live data with read-only tools. It can&apos;t buy or change anything.
+          </EmptyState>
+        )}
+        {turns.map((t, i) => (
+          <div key={i} className={cn("max-w-[92%] rounded-lg px-3 py-2 text-sm", t.role === "user" ? "ml-auto bg-accent text-white" : t.error ? "bg-danger/10 text-danger" : "bg-surface-muted")}>
+            {t.role === "assistant" && !t.error ? <Markdown text={t.content} /> : t.content}
+            {t.tools && t.tools.length > 0 && (
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                {[...new Set(t.tools)].map((name) => (
+                  <code key={name} className="rounded bg-surface px-1.5 py-0.5 text-[10px] text-muted">
+                    {name}
+                  </code>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+        {busy && (
+          <div className="flex w-fit items-center gap-2 rounded-lg bg-surface-muted px-3 py-2 text-sm text-muted">
+            <StatusIcon status="running" className="h-3.5 w-3.5" /> Looking it up…
+          </div>
+        )}
+        <div ref={endRef} />
+      </div>
+      <div className="space-y-2 border-t border-border p-3">
+        {turns.length === 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {agent.examples.map((e) => (
+              <button key={e} onClick={() => send(e)} className="rounded-full border border-border px-2.5 py-1 text-xs text-muted hover:bg-hover hover:text-text">
+                {e}
+              </button>
+            ))}
+          </div>
+        )}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            send(draft);
+          }}
+          className="flex items-center gap-2"
+        >
+          <input
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            maxLength={2000}
+            placeholder="Message this agent…"
+            aria-label={`Message the ${agent.name}`}
+            className="h-9 min-w-0 flex-1 rounded-full border border-border bg-surface px-4 text-sm focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
+          />
+          <Button type="submit" variant="primary" size="sm" className="h-9 w-9 rounded-full p-0" disabled={!draft.trim() || busy} aria-label="Send">
+            <ArrowUp className="h-4 w-4" />
+          </Button>
+        </form>
+        <p className="text-center text-[10px] text-muted">Answers come from Claude on Amazon Bedrock using this agent&apos;s read-only tools. Demo data is fictional.</p>
       </div>
     </div>
   );
+}
+
+/** Keep at most 12 turns, starting with a user turn (what the API accepts). */
+function trimHistory<T extends { role: string }>(turns: T[]): T[] {
+  let tail = turns.slice(-12);
+  while (tail.length && tail[0].role !== "user") tail = tail.slice(1);
+  return tail;
 }

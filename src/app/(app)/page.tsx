@@ -11,6 +11,7 @@ import { Button, ErrorBanner, Select, Skeleton, Stat, StatusIcon, runStatusOf } 
 import { LiveCanvas } from "@/components/live/LiveCanvas";
 import { EventFeed } from "@/components/live/EventFeed";
 import { useLiveFeed } from "@/components/live/useLiveFeed";
+import { HowItWorks } from "@/components/live/HowItWorks";
 
 export default function LivePage() {
   const { worldId } = useWorld();
@@ -48,6 +49,8 @@ function LiveView() {
         </div>
         {world.isSandbox && <SandboxControls />}
       </div>
+
+      <HowItWorks />
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">
         {summary ? (

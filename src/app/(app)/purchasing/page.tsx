@@ -175,23 +175,23 @@ function InboxRow({ run: r, kind }: { run: RunRow; kind: "approval" | "receipt" 
   return (
     <div className="relative rounded-lg border border-border bg-surface transition-colors hover:border-accent/50">
       <Link href={`/purchasing/runs/${r.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
-              <ShieldCheck className={cn("h-5 w-5", kind === "approval" ? "text-warning" : "text-info")} />
-              <div className="min-w-0 flex-1">
-                <div className="font-medium">
-                  {kind === "approval" ? "Approve" : "Confirm delivery of"} {qty(r.request.recommended_purchase_quantity)} {r.unit} of {r.item_name}
-                </div>
-                <div className="text-xs text-muted">
-                  Run #{r.run_number} · {r.supplier_name} · {strategyLabel(r.strategy)}
-                  {r.approval_route === "auto" && kind === "approval" ? " · the policy will approve this shortly" : ""}
-                </div>
-              </div>
-              <div className="text-right">
-                <div className="font-semibold tabular-nums">{money(r.total)}</div>
-                {r.savings ? <div className="text-xs text-success">saved {money(r.savings)}</div> : null}
-              </div>
-              <span className="text-xs text-muted">waiting {ago(r.state_entered_at).replace(" ago", "")}</span>
-              {/* room for the quick action, which sits above the link */}
-              {kind === "receipt" && isSandbox && <span className="w-[136px] shrink-0" aria-hidden />}
+        <ShieldCheck className={cn("h-5 w-5", kind === "approval" ? "text-warning" : "text-info")} />
+        <div className="min-w-0 flex-1">
+          <div className="font-medium">
+            {kind === "approval" ? "Approve" : "Confirm delivery of"} {qty(r.request.recommended_purchase_quantity)} {r.unit} of {r.item_name}
+          </div>
+          <div className="text-xs text-muted">
+            Run #{r.run_number} · {r.supplier_name} · {strategyLabel(r.strategy)}
+            {r.approval_route === "auto" && kind === "approval" ? " · the policy will approve this shortly" : ""}
+          </div>
+        </div>
+        <div className="text-right">
+          <div className="font-semibold tabular-nums">{money(r.total)}</div>
+          {r.savings ? <div className="text-xs text-success">saved {money(r.savings)}</div> : null}
+        </div>
+        <span className="text-xs text-muted">waiting {ago(r.state_entered_at).replace(" ago", "")}</span>
+        {/* room for the quick action, which sits above the link */}
+        {kind === "receipt" && isSandbox && <span className="w-[136px] shrink-0" aria-hidden />}
       </Link>
       {kind === "receipt" && isSandbox && (
         <div className="absolute right-4 top-1/2 flex -translate-y-1/2 flex-col items-end gap-1">
