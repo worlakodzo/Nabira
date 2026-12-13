@@ -83,14 +83,29 @@ Creates a fresh seeded sandbox and sets the `nabira_sandbox` cookie (HttpOnly, S
 ```
 
 ### ✅ `PATCH /api/w/:world` (sandbox)
-Any subset; settings are merged.
+Any subset; settings are merged. This is what the Settings dialog saves.
 ```json
 {
-  "settings": { "strategy": "fastest_delivery", "autoApproveLimit": 10000, "weights": { "price": 0.6, "delivery": 0.2, "availability": 0.2 } },
+  "settings": {
+    "inventorySource": "internal",
+    "approvalMode": "autonomous",
+    "autonomousMaxPurchase": 25000,
+    "dailySpendCap": 40000,
+    "strategy": "fastest_delivery",
+    "weights": { "price": 0.6, "delivery": 0.2, "availability": 0.2 }
+  },
   "tick_interval_ms": 2000
 }
 ```
-Limits: weights each 0–1 and summing to 1 · `autoApproveLimit` 0–1,000,000 · `autoApproveDelaySeconds` 0–120 · `simDaySeconds` 1–600 · `stepDelayMs` 0–30,000 · `tick_interval_ms` 1000–60000. Returns the world summary.
+| Field | Allowed |
+|---|---|
+| `inventorySource` | `internal` \| `zoho_inventory` \| `csv`. A non-internal source must be **connected** (`409 "Connect Zoho Inventory first…"`), and there must be **no active runs** (`409`) |
+| `approvalMode` | `human` \| `threshold` \| `autonomous` |
+| `autoApproveLimit`, `autonomousMaxPurchase`, `dailySpendCap` | ≥ 0 (GHS) |
+| `weights` | each 0–1, sum = 1 |
+| `autoApproveDelaySeconds` 0–120 · `simDaySeconds` 1–600 · `stepDelayMs` 0–30,000 · `reraiseCooldownSeconds` 0–86,400 · `tick_interval_ms` 1000–60000 | |
+
+Returns the world summary.
 
 ### ✅ `POST /api/w/:world/tick`
 The lazy clock. Pages call it every 2–3 s; the engine advances at most once per `tick_interval_ms`. Allowed on the showcase (it only moves time forward).
@@ -116,6 +131,7 @@ Returns the world summary.
 | `after` | cursor: return events with `id > after`, oldest first (polling) |
 | `before` | page backwards |
 | `run_id` | only this run's events |
+| `actor` | only one actor's events (`inventory_agent`, `procurement_agent`, `simulator`, …): the agent Activity panel |
 | `limit` | 1–500, default 100 |
 
 With no `after`, it returns the **latest** `limit` events (oldest first): the first page load.
@@ -148,6 +164,8 @@ With no `after`, it returns the **latest** `limit` events (oldest first): the fi
 | kind | actor | from → to | level | data |
 |---|---|---|---|---|
 | `world_seeded` | workflow_engine | erp → inventory | info | |
+| `item_created` | human | inventory → agent:inventory | info | item_id, sku, offers |
+| `stock_adjusted` | human | inventory → agent:inventory | info | item_id, before, after, delta, reason |
 | `consumption` | simulator | simulator → inventory | info | item_id, sku, before, after, consumed |
 | `stockout` | simulator | simulator → inventory | warning | wanted, available |
 | `low_stock_detected` | inventory_agent | inventory → agent:inventory | warning | run_number, request |
@@ -198,11 +216,31 @@ Every run event carries `data.state`, so the canvas can light up the right pipel
 ### ✅ `GET /api/w/:world/items/:itemId`
 The item above plus `raw` (the external record), `consumption` (last 50 consumption events) and `runs` (last 20).
 
+`GET /api/w/:world/items` returns only items of the world's **active inventory source**, excluding archived ones. Item detail also includes `adjustments` (last 20).
+
+### ✅ `POST /api/w/:world/items` (sandbox, internal source)
+Adds an item to the internal inventory and gives it three simulated supplier offers. **201** with the item detail.
+```json
+{ "sku": "TILE-30", "name": "Floor tile 30x30", "unit": "boxes", "category": "Tiles",
+  "quantity": 20, "reorder_point": 8, "target_level": 40, "unit_cost": 55, "consumption_qty": 4 }
+```
+SKU: letters, digits, `. _ -`, up to 40 characters, stored upper-case. `consumption_qty` defaults to 10% of target. **409** on a duplicate SKU, when `target_level ≤ reorder_point`, or when the active source isn't internal.
+
 ### ✅ `PATCH /api/w/:world/items/:itemId` (sandbox)
 ```json
 { "reorder_point": 50, "target_level": 150, "consumption_qty": 20 }
+{ "name": "Portland cement 42.5N", "unit": "bags", "category": "Cement", "unit_cost": 95 }
 ```
-`target_level` must be greater than `reorder_point`. These are Nabira's thresholds and are never written to the ERP.
+Thresholds work on any source. `name`/`unit`/`category`/`unit_cost` work on internal items only (otherwise **409** "edit it there"). `target_level` must be greater than `reorder_point`. Never written to a connected system.
+
+### ✅ `POST /api/w/:world/items/:itemId/adjust` (sandbox, internal items)
+```json
+{ "delta": -15, "reason": "damaged", "note": "Water damage in store room" }
+```
+`reason`: `count_correction` \| `damaged` \| `returned` \| `received_outside` \| `other`. **409** if the result would go below zero, or if the item isn't internal. Returns the item detail.
+
+### ✅ `DELETE /api/w/:world/items/:itemId` (sandbox, internal items)
+Archives the item (history kept) → `{ "archived": true }`. **409** while a run for it is active.
 
 ## Runs (replenishment workflows)
 
@@ -296,12 +334,17 @@ The item above plus `raw` (the external record), `consumption` (last 50 consumpt
 
 ## Planned
 
-### 🔜 Agents (Phase 2–3)
+### ✅ Agents
+| Route | Returns |
+|---|---|
+| `GET /api/agents` | `{ agents: AgentDefinition[] }`: id, name, kind (`ai`/`deterministic`), role, description, node, actor, instructions, examples, tools `{name, description, access, gated, implementedBy, input}`, triggers, handoffs (`src/agents/definitions.ts`) |
+| `GET /api/w/:world/agents` | The same plus `stats: { events_last_hour, events_total, last_event }` for this world |
+| `GET /api/w/:world/agents/:agentId` | One agent + stats + `policy` (the world's approval mode, limits, strategy, weights, negotiation) |
+| Activity | `GET /api/w/:world/events?actor=procurement_agent` |
+
+### 🔜 Agent AI (Phase 3)
 | Route | Purpose |
 |---|---|
-| `GET /api/agents` | The 3 agent definitions (Inventory, Procurement, Consumption Simulator): profile, instructions, tools with JSON schemas, permissions, triggers, handoffs |
-| `GET /api/w/:world/agents/:agentId` | Definition + live stats for this world (runs, last activity) |
-| `GET /api/w/:world/agents/:agentId/activity?before=` | This agent's events |
 | `POST /api/w/:world/agents/:agentId/chat` | "Try it": `{ "message": "Why did you pick Suame?" }` → streamed text (`text/plain` chunks). The agent answers using read-only tools over this world's data. Rate limit `NABIRA_CHAT_PER_HOUR` per IP hash |
 | `POST /api/w/:world/runs/:runId/explain` | Cached AI explanation of the recommendation → `{ "text": "…", "model": "…", "cached": true }` |
 

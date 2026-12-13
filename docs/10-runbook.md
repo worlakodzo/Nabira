@@ -84,6 +84,15 @@ Before the first production deploy:
 
 Logs: `aws amplifygen3 logs` (see the skill's `logs.md`). Rollback: `aws amplifygen3 deployment rollback` (production needs confirmation; it doesn't roll back the database).
 
+## Environments
+
+| Environment | URL | Notes |
+|---|---|---|
+| preview | https://preview-fwz3--nabira.amplify.app | First deployed 13 Dec 2026 (`bv5p74rrev`), us-east-1, backend branch `source-upload` |
+| production | (not deployed yet) | `aws amplifygen3 deploy -e production --app nabira`, only with the owner's go-ahead |
+
+Post-deploy smoke test (13 Dec, preview): all 7 pages 200; showcase ticks; sandbox cement cycle completed (Suame, GHS 7,520, saved GHS 320, PO-0001 received, stock 120); cross-browser sandbox → 403; showcase write → 403; Data API on every table → `42501`; cookie HttpOnly + Secure.
+
 ## Keep-alive
 
 On the free plan, a backend with **no use for 7 days is paused**. Judging runs 18 Jan to about 22 Feb 2027. `.github/workflows/keepalive.yml` calls `/api/health` and one showcase tick daily. Set the repository variable `NABIRA_URL` to the production URL.

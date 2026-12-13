@@ -8,7 +8,7 @@
 | Web framework | Next.js App Router, React, TypeScript | Next 16.5.1, React 19.3 |
 | Styling | Tailwind CSS v4 (CSS tokens in `src/app/globals.css`) | 4.3 |
 | Database | Amplify Gen 3 managed Postgres, reached through `@aws-amplifygen3/db-js` + `pg` | db-js 1.0 |
-| AI | Amazon Bedrock via the Amplify `bedrock` integration and the Vercel AI SDK (`ai` 7, `@ai-sdk/amazon-bedrock`) | Phase 3 |
+| AI | Claude **Opus 5.5** on Amazon Bedrock (`anthropic.claude-opus-5-5`) through the official Anthropic SDK's Bedrock client (`@anthropic-ai/bedrock-sdk`, `AnthropicBedrockMantle`). Deployed: Amplify `bedrock` integration role (no key). Local: Bedrock API key or AWS login | bedrock-sdk 1.3, Phase 3 |
 | Canvas | React Flow (`@xyflow/react`) | 13.x, Phase 2 |
 | Validation | zod 4 | |
 | Tests | vitest (unit + integration against the local stack) | 5.x |
@@ -108,4 +108,4 @@ No viewers means no ticks, which means no database compute, which keeps us insid
 | Postgres | Docker container from `aws amplifygen3 local run` (host port 5433 here) | Managed branch database through its relay |
 | How db-js finds it | `AMPLIFY_BACKEND_URL` (set by `local run`) or `NABIRA_LOCAL_BACKEND_URL` | `AMPLIFY_BACKEND_BRANCH_ARN` + `AMPLIFY_DATABASE_*`, injected per deployment |
 | Credentials | Fixed local password | Short-lived AWS Sign-In token (pool refreshes per connection) |
-| Bedrock | Your AWS profile (`fromNodeProviderChain`), or `AI_ENABLED=false` | The integration's scoped role |
+| Bedrock | `AWS_BEARER_TOKEN_BEDROCK` (Bedrock API key) in `.env.local`, or your AWS login; or `AI_ENABLED=false` | The integration's scoped role, no key |

@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closePool, query } from "../db";
 import { createSandbox } from "../worlds";
 import { confirmReceipt, ConflictError, decideApproval, tick } from "./engine";
+import { adjustStock, createItem } from "../inventory";
 
 process.env.NABIRA_LOCAL_BACKEND_URL ??= "http://localhost:3001";
 
@@ -179,7 +180,7 @@ describe("other paths", () => {
   });
 
   it("the policy auto-approves and auto-receives in showcase-style settings", async () => {
-    const world = await newWorld({ autoApproveLimit: 20000, autoReceive: true });
+    const world = await newWorld({ approvalMode: "threshold", autoApproveLimit: 20000, autoReceive: true });
     await query(`update public.items set available_qty = 40 where world_id = $1 and sku = 'CEM-001'`, [world]);
     const done = await stepUntil(world, "completed", 40);
     expect(done.status).toBe("completed");
@@ -192,5 +193,27 @@ describe("other paths", () => {
     await query(`update public.worlds set tick_interval_ms = 60000, last_tick_at = null where id = $1`, [world]);
     const results = await Promise.all(Array.from({ length: 5 }, () => tick(world)));
     expect(results.filter((r) => r.ticked).length).toBe(1);
+  });
+
+  it("an item added to the internal inventory gets suppliers and restocks", async () => {
+    const world = await newWorld({ approvalMode: "autonomous", autonomousMaxPurchase: 0, autoReceive: true });
+    const id = await createItem(world, { sku: "tile-30", name: "Floor tile 30x30", unit: "boxes", quantity: 20, reorder_point: 8, target_level: 40, unit_cost: 55 }, "Test");
+    const offers = await query(`select * from public.supplier_offers where world_id = $1 and sku = 'TILE-30'`, [world]);
+    expect(offers.length).toBe(3);
+    await expect(adjustStock(world, id, { delta: -50, reason: "damaged" }, "Test")).rejects.toBeInstanceOf(ConflictError);
+    await adjustStock(world, id, { delta: -15, reason: "damaged" }, "Test"); // 20 → 5, below reorder 8
+    const done = await stepUntil(world, "completed", 40);
+    expect(done.request.recommended_purchase_quantity).toBe(35);
+    const item = (await query(`select available_qty from public.items where id = $1`, [id]))[0];
+    expect(Number(item.available_qty)).toBe(40);
+    expect((await query(`select decided_by from public.approvals where run_id = $1`, [done.id]))[0].decided_by).toBe("policy:auto");
+  });
+
+  it("the daily spend cap sends an autonomous purchase to a person", async () => {
+    const world = await newWorld({ approvalMode: "autonomous", autonomousMaxPurchase: 0, dailySpendCap: 5000 });
+    await query(`update public.items set available_qty = 40 where world_id = $1 and sku = 'CEM-001'`, [world]);
+    const run = await stepUntil(world, "awaiting_approval");
+    expect(run.recommendation.route).toBe("human");
+    expect(run.recommendation.routeReason).toMatch(/daily cap/);
   });
 });

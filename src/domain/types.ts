@@ -31,11 +31,23 @@ export interface ScoringWeights {
   availability: number;
 }
 
+/** Human in the loop: always ask, ask above a threshold, or act alone within budget. */
+export type ApprovalMode = "human" | "threshold" | "autonomous";
+
+/** Where items come from. Internal = Nabira's own inventory (the default). */
+export type InventorySource = "internal" | "zoho_inventory" | "csv";
+
 export interface WorldSettings {
+  inventorySource: InventorySource;
   strategy: Strategy;
   weights: ScoringWeights;
-  /** Purchases at or under this total are approved by policy. 0 = always ask a human. */
+  approvalMode: ApprovalMode;
+  /** threshold mode: purchases at or under this total are approved by policy. */
   autoApproveLimit: number;
+  /** autonomous mode: purchases above this need a person. 0 = no per-purchase cap. */
+  autonomousMaxPurchase: number;
+  /** Any automatic approval that would push today's spend over this needs a person. 0 = no cap. */
+  dailySpendCap: number;
   /** Seconds a run sits in awaiting_approval before the policy approves it (so viewers see the gate). */
   autoApproveDelaySeconds: number;
   /** When true a simulated receiving clerk confirms delivery once the lead time has elapsed. */

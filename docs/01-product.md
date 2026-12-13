@@ -63,4 +63,6 @@ The original spec ([implementation-doc.md](implementation-doc.md)) stays the sou
 | — | **Approval policy** (auto-approve up to a limit) | Lets the showcase finish cycles unattended; sandboxes default to "always ask a human" |
 | — | **Negotiation round** | The visible "agent" moment; the savings show up in the KPIs |
 | — | **CSV connector** | Judges can try their own inventory; proves the connector abstraction |
-| Settings page | Folded into agent **Permissions** and world settings | Fewer pages |
+| Settings page | A **Settings dialog** (left-nav sections, like InceptionForce's settings modals): inventory source, approvals, procurement, receiving, simulation | One place for every policy; easy to extend |
+| Zoho as the main inventory | **Internal inventory is the default** (add items, adjust stock, receive goods). Zoho Inventory, CSV and other ERPs are optional sources chosen in Settings | Zoho's 14-day trial would expire mid-judging; the app must work forever on its own (agreed 13 Dec 2026) |
+| Approval limit only | **Three human-in-the-loop modes**: always ask, ask above a threshold, fully autonomous, plus a per-purchase maximum and a daily spend cap | "Autonomous within budget", a guardrail real businesses ask for |

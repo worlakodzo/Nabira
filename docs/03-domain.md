@@ -108,14 +108,19 @@ Ties are broken by lower total, then shorter lead, then supplier id. The same in
 
 ### Approval policy (`src/domain/policy.ts`)
 
-| Condition | Route |
-|---|---|
-| Supplier `on_hold` or `blocked` | human |
-| `autoApproveLimit = 0` | human (sandbox default) |
-| total ≤ `autoApproveLimit` | **auto**, after `autoApproveDelaySeconds` so viewers see the gate |
-| total > limit | human |
+`approvalMode` sets the human in the loop. Rules are checked in this order:
 
-The route is re-checked when the auto-approval timer fires, in case settings changed. Each decision becomes an `approvals` row (`decided_by`: `policy:auto` / `visitor` / `owner:<email>`).
+| # | Condition | Route |
+|---|---|---|
+| 1 | Supplier `on_hold` or `blocked` | person (every mode) |
+| 2 | `approvalMode = human` | person |
+| 3 | `dailySpendCap > 0` and today's POs + this total > cap | person ("would take today's spend over the daily cap") |
+| 4 | `threshold`: total ≤ `autoApproveLimit` | **auto**, else person |
+| 5 | `autonomous`: `autonomousMaxPurchase = 0` or total ≤ it | **auto**, else person |
+
+"Today" is the UTC day; spend = sum of this world's non-cancelled POs created today. Auto approvals wait `autoApproveDelaySeconds` first, so viewers see the gate. The route is re-checked when the timer fires, in case settings changed meanwhile. Each decision becomes an `approvals` row (`decided_by`: `policy:auto` / `visitor` / `owner:<email>`).
+
+Settings saved before modes existed keep their meaning: `autoApproveLimit = 0` → `human`, otherwise `threshold`.
 
 **Human decisions:** `approved` · `rejected` (terminal, no PO) · `changes_requested` with a new `strategy` (re-rank, then back to approval).
 
@@ -138,9 +143,13 @@ Always a separate step. Creating a PO never adds stock. Sandbox: the visitor cli
 
 | Key | Showcase | Sandbox | Meaning |
 |---|---|---|---|
+| `inventorySource` | internal | internal | `internal` \| `zoho_inventory` \| `csv`. Only a *connected* source can be chosen, and only with no active runs |
+| `approvalMode` | threshold | human | `human` \| `threshold` \| `autonomous` |
+| `autonomousMaxPurchase` | 50000 | 50000 | autonomous: larger purchases need a person; 0 = no cap |
+| `dailySpendCap` | 0 | 0 | Automatic approvals stop once today's spend would pass it; 0 = no cap |
 | `strategy` | best_value | best_value | Default ranking strategy for new runs |
 | `weights` | 0.5/0.3/0.2 | same | best_value weights; must sum to 1 |
-| `autoApproveLimit` | 20000 | 0 | GHS; 0 = always a human |
+| `autoApproveLimit` | 20000 | 20000 | threshold mode: GHS auto-approve limit |
 | `autoApproveDelaySeconds` | 8 | 8 | Visible pause before the policy approves |
 | `autoReceive` | true | false | Simulated receiving clerk |
 | `simDaySeconds` | 6 | 6 | Real seconds per simulated lead-time day |
@@ -150,6 +159,21 @@ Always a separate step. Creating a PO never adds stock. Sandbox: the visitor cli
 | `currency` | GHS | GHS | |
 
 Tick interval: showcase 3000 ms (`NABIRA_SHOWCASE_TICK_MS`), sandbox 2000 ms (`NABIRA_SANDBOX_TICK_MS`).
+
+## Internal inventory (`src/server/inventory.ts`)
+
+Nabira's own inventory is the **default source**. Items with `source = internal` can be:
+
+| Action | Rules |
+|---|---|
+| Add | SKU upper-cased and unique per world; `target_level > reorder_point`; `unit_cost` required. Allowed only while the internal inventory is the active source. Emits `item_created` |
+| Edit | Name, unit, category, cost: internal items only. Thresholds (reorder point, target, sold per sale): any source. Never written to a connected system |
+| Adjust stock | `delta ≠ 0`, result ≥ 0, reason `count_correction` \| `damaged` \| `returned` \| `received_outside` \| `other`, optional note. Logged in `stock_adjustments`; emits `stock_adjusted`. Internal items only |
+| Archive | Refused while a run for the item is active. Archived items are hidden, never consumed or replenished; history is kept |
+
+**Generated offers** (`src/domain/offers.ts`): a new SKU gets offers from three simulated suppliers so it can be sourced. Deterministic per SKU (seeded PRNG): price = unit cost −6%…+12%, floor = 94–98% of price, lead 1–6 days, and the first supplier can always cover 1.5–2.5× the target level.
+
+Only items from the **active source** (and not archived) are consumed, evaluated and listed.
 
 ## Seed data (`src/domain/seed.ts`)
 

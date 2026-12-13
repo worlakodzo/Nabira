@@ -34,13 +34,14 @@ Never put a `DATABASE_URL` in any env file: db-js resolves the database. Nothing
 | Name | Kind | Default | Purpose |
 |---|---|---|---|
 | `AI_ENABLED` | variable | `false` | Master switch. `false` = rules parser and templated text; the workflow is unaffected |
-| `AI_MODEL_ID` | variable | — | Bedrock **inference profile id** for quote parsing, explanations and chat (a fast, cheap model). Use the profile id (e.g. `us.…`), not the bare model id |
-| `AI_MODEL_ID_REASONING` | variable | = `AI_MODEL_ID` | Optional larger model for the "Try it" chat |
+| `AI_MODEL_ID` | variable | `anthropic.claude-opus-5-5` | Bedrock model id for quote parsing, explanations and chat (Claude Opus 5.5). Quote parsing runs at `effort: low` to keep it fast and cheap |
+| `BEDROCK_REGION` | variable | `us-east-1` | Region for Bedrock calls. Locally, the region your API key was created in |
+| `AWS_BEARER_TOKEN_BEDROCK` | **local secret only** | — | Bedrock API key, read automatically by `@anthropic-ai/bedrock-sdk`. Only in `.env.local`; never committed, never set on the deployed app (it uses the integration role) |
 | `AI_TIMEOUT_MS` | variable | `8000` | Per call; on timeout, fall back to rules |
 | `NABIRA_CHAT_PER_HOUR` | variable | `30` | Chat messages per IP hash per hour (429 after) |
 | `NABIRA_IP_SALT` | **secret** | — | Salt for hashing IPs in rate-limit buckets (never store raw IPs) |
 
-Locally, Bedrock uses your AWS profile through `fromNodeProviderChain()`. Run `aws login` first, or leave `AI_ENABLED=false`.
+Locally, put a Bedrock API key in `.env.local` as `AWS_BEARER_TOKEN_BEDROCK`, or run `aws login` (the SDK falls back to the AWS credential chain). Check it with `npm run ai:smoke`. Or leave `AI_ENABLED=false`.
 
 ## Nabira: Zoho Inventory (Phase 4)
 
