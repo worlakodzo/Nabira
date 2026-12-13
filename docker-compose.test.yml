@@ -1,0 +1,23 @@
+# Runs the production build in Docker, attached to the Amplify local stack's network.
+#   aws amplifygen3 local run            # stack up first
+#   docker compose -f docker-compose.test.yml up --build
+# Then open http://localhost:3100. STACK must match `container` in `aws amplifygen3 local status`.
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:3100:3000"
+    environment:
+      # the stack hands out DB credentials only to localhost / host.docker.internal callers
+      NABIRA_LOCAL_BACKEND_URL: http://host.docker.internal:${STACK_PORT:-3001}
+      NABIRA_LOCAL_FORCE: "true"
+      NABIRA_DB_HOST: ${STACK:-amplify_nabira-160800}
+      NABIRA_DB_PORT: "5432"
+      AI_ENABLED: "false"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks: [stack]
+networks:
+  stack:
+    name: ${STACK:-amplify_nabira-160800}_net
+    external: true

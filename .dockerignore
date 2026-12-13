@@ -1,0 +1,8 @@
+node_modules
+.next
+.amplify
+.secrets
+amplify.local.json
+.git
+docs
+*.log

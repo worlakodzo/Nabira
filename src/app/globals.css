@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+/* Nabira tokens — Metal-inspired: warm off-white canvas, white cards, hairline borders, purple accent.
+   Full token table: docs/09-ui.md */
+:root {
+  --bg: #f6f5f2;
+  --surface: #ffffff;
+  --surface-muted: #faf9f7;
+  --border: #e7e5e0;
+  --text: #1b1a18;
+  --text-muted: #6b6862;
+  --accent: #5b3df5;
+  --accent-soft: #efebff;
+  --success: #1f9d55;
+  --warning: #c27c0e;
+  --danger: #d23f3f;
+  --running: #d4a017;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111110;
+    --surface: #1a1a18;
+    --surface-muted: #151513;
+    --border: #2c2b28;
+    --text: #f1efea;
+    --text-muted: #a19d95;
+    --accent: #8b74ff;
+    --accent-soft: #261f4d;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111110;
+  --surface: #1a1a18;
+  --surface-muted: #151513;
+  --border: #2c2b28;
+  --text: #f1efea;
+  --text-muted: #a19d95;
+  --accent: #8b74ff;
+  --accent-soft: #261f4d;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-border: var(--border);
+  --color-text: var(--text);
+  --color-muted: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-running: var(--running);
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}

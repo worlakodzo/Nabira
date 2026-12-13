@@ -1,0 +1,167 @@
+# 03 · Domain rules
+
+Everything here is deterministic and lives in `src/domain` (pure) and `src/server/engine/engine.ts` (persistence). **The AI never decides a number, a ranking or an approval.**
+
+## Workflow states
+
+`src/domain/stateMachine.ts` is the source of truth. Any transition not listed throws `InvalidTransitionError`.
+
+| State | Next | Who moves it | Notes |
+|---|---|---|---|
+| `low_stock_detected` | `replenishment_requested` | Inventory Agent | Created when `available ≤ reorder point` and no active run exists |
+| `replenishment_requested` | `sourcing_suppliers` | Procurement Agent | The handoff; carries the request payload below |
+| `sourcing_suppliers` | `rfqs_generated`, `failed` | Procurement Agent | Fails if no supplier stocks the SKU |
+| `rfqs_generated` | `quotations_received` | Procurement Agent | One RFQ per candidate supplier |
+| `quotations_received` | `evaluating_quotations` | Procurement Agent | Simulated suppliers reply in their own style |
+| `evaluating_quotations` | `negotiating`, `awaiting_approval`, `failed` | Procurement Agent | Parse → rank → maybe negotiate. Fails if nobody can fulfil |
+| `negotiating` | `evaluating_quotations` | Procurement Agent | One round only, then re-rank |
+| `awaiting_approval` | `approved`, `rejected`, `evaluating_quotations` | Policy or person | "Request changes" goes back to evaluation with a new strategy |
+| `approved` | `purchase_order_created` | Procurement Agent | Re-validates: approval record exists, supplier can still fulfil |
+| `purchase_order_created` | `awaiting_goods_receipt` | ERP | PO issued; expected date = now + lead days × `simDaySeconds` |
+| `awaiting_goods_receipt` | `goods_received` | Person or simulated clerk | Never automatic in sandboxes |
+| `goods_received` | `inventory_updated` | Inventory Agent | Adds the received quantity |
+| `inventory_updated` | `completed` | Workflow Engine | |
+| `completed`, `rejected`, `failed`, `cancelled` | — | | Terminal |
+
+Run `status` follows the state: `active`, or the terminal state's name. Every transition is written to `run_transitions`.
+
+**Retries:** a step that throws is rolled back (savepoint) and retried with backoff (2 s × attempt). After 3 failures the run moves to `failed`, with the error message recorded and a `run_failed` event.
+
+**Re-raise cooldown:** after a run ends `rejected` or `failed`, the Inventory Agent waits `reraiseCooldownSeconds` before opening a new run for that item. Without it, a rejected item still below its reorder point would be re-requested on the very next tick.
+
+**Duplicate prevention:** a unique partial index `runs(item_id) where status = 'active'` makes a second active run for the same item impossible, even under concurrency.
+
+## Inventory Agent
+
+```
+needsReplenishment   = available_qty ≤ reorder_point
+replenishment qty    = max(0, target_level − available_qty)
+stock status         = out (≤0) | replenishing (active run) | low (≤ reorder) | healthy
+days of cover        = available / consumed-per-simulated-day
+```
+
+Handoff payload (`runs.request`):
+
+```json
+{
+  "item_id": "6f0c…",
+  "item_name": "Portland cement 42.5R, 50kg bag",
+  "sku": "CEM-001",
+  "unit": "bags",
+  "current_quantity": 40,
+  "reorder_point": 40,
+  "target_quantity": 120,
+  "recommended_purchase_quantity": 80,
+  "source": "inventory_agent",
+  "status": "pending_procurement",
+  "detected_at": "2026-12-13T10:00:04.120Z"
+}
+```
+
+## Procurement Agent
+
+### Supplier discovery
+Every supplier with an offer for the SKU whose status is not `blocked`. `on_hold` suppliers are quoted but always need a human approver.
+
+### Quote reading
+Each simulated supplier replies in a different style (`src/domain/suppliers.ts`):
+
+| Tone | Example |
+|---|---|
+| `formal` | "…pleased to quote GHS 95.00 per unit… Delivery: within 3 working days…" |
+| `whatsapp` | "Hi boss 👋 … We fit supply 200 bags @ 98 cedis each. Delivery 2 days." |
+| `brief` | "Avail qty: 120 / Unit price: GH₵90.00 / Lead time: 5d" |
+
+The agent extracts `{unitPrice, availableQty, leadDays, terms}`:
+1. **AI parser** (Bedrock, Phase 3): structured output validated with zod. It is used only if valid and sane.
+2. **Rules parser** (`quoteParser.ts`): the fallback. It's tested against every seeded supplier style.
+3. If both fail, the quote is marked unreadable and left out of the comparison, with a warning event.
+
+`quotes.parsed_by` records which one was used, and the UI shows it.
+
+### Supplier scoring
+
+Only suppliers that can fulfil the **whole** quantity are ranked. The others are shown with the reason they were excluded.
+
+| Component | Formula |
+|---|---|
+| price | cheapest eligible total ÷ this total |
+| delivery | fastest eligible lead ÷ this lead (a 0-day lead scores 1) |
+| availability | min(available ÷ requested, 2) ÷ 2. Headroom is treated as reliability |
+| **total** | w.price·price + w.delivery·delivery + w.availability·availability |
+
+| Strategy | Weights |
+|---|---|
+| `best_value` (default) | world setting, default **0.5 / 0.3 / 0.2** |
+| `lowest_price` | 1 / 0 / 0 |
+| `fastest_delivery` | 0 / 1 / 0 |
+
+Ties are broken by lower total, then shorter lead, then supplier id. The same input always gives the same ranking (tested).
+
+### Negotiation (one round)
+
+- **When:** negotiation is enabled, the winner is **not** the cheapest eligible quote, and this run hasn't negotiated yet.
+- **Ask:** the winner is asked to improve its price, citing the cheapest competing unit price.
+- **Simulated supplier answer:** `min(own, max(floor, round((own + competing) / 2)))`. It meets halfway, never goes below its hidden floor, and never raises its price.
+- The reply is a message the agent has to read like any other quote. Then the run returns to `evaluating_quotations` and is re-ranked with the round-2 price.
+- `savings = (old unit price − new unit price) × quantity` is stored on the run and added to the world's KPIs when the run completes.
+
+### Approval policy (`src/domain/policy.ts`)
+
+| Condition | Route |
+|---|---|
+| Supplier `on_hold` or `blocked` | human |
+| `autoApproveLimit = 0` | human (sandbox default) |
+| total ≤ `autoApproveLimit` | **auto**, after `autoApproveDelaySeconds` so viewers see the gate |
+| total > limit | human |
+
+The route is re-checked when the auto-approval timer fires, in case settings changed. Each decision becomes an `approvals` row (`decided_by`: `policy:auto` / `visitor` / `owner:<email>`).
+
+**Human decisions:** `approved` · `rejected` (terminal, no PO) · `changes_requested` with a new `strategy` (re-rank, then back to approval).
+
+### Purchase orders
+- `po_number = PO-<run number, 4 digits>`. `idempotency_key = run:<run id>`, which is unique, so a retry can never double-order.
+- Demo mode: `is_simulated = true`, status `draft → issued → received`.
+- Connected mode (Phase 4): additionally creates a **draft** PO in Zoho. A failure is recorded in `external_error` and never blocks the simulated flow ([08-integrations.md](08-integrations.md)).
+
+### Goods receipt
+Always a separate step. Creating a PO never adds stock. Sandbox: the visitor clicks **Confirm receipt** (optionally with a partial quantity). Showcase: a *simulated receiving clerk* confirms once the lead time has passed. In connected mode only the simulated balance changes; live Zoho stock changes only through Zoho's own purchase-receive ([08-integrations.md](08-integrations.md)).
+
+## Consumption Simulator (deterministic, not AI)
+
+- **Round-robin:** tick *N* consumes item `(N − 1) mod count` (items ordered by SKU), `consumption_qty` units.
+- It can't go below zero. When asked for more than is left, it consumes what remains and records a **lost sale** (`stockout` event, `stats.lost_sales`).
+- Controls: start, pause, consume once (item, optional quantity), step (advance runs without consuming), reset (reseed, keeping settings).
+- In connected mode it changes only `available_qty` (the simulated overlay). `source_qty` (what Zoho reports) is never changed by the simulator.
+
+## World settings (`worlds.settings`, merged over defaults)
+
+| Key | Showcase | Sandbox | Meaning |
+|---|---|---|---|
+| `strategy` | best_value | best_value | Default ranking strategy for new runs |
+| `weights` | 0.5/0.3/0.2 | same | best_value weights; must sum to 1 |
+| `autoApproveLimit` | 20000 | 0 | GHS; 0 = always a human |
+| `autoApproveDelaySeconds` | 8 | 8 | Visible pause before the policy approves |
+| `autoReceive` | true | false | Simulated receiving clerk |
+| `simDaySeconds` | 6 | 6 | Real seconds per simulated lead-time day |
+| `stepDelayMs` | 2500 | 2000 | Spacing between workflow steps |
+| `negotiationEnabled` | true | true | |
+| `reraiseCooldownSeconds` | 120 | 120 | After a run is rejected or fails, wait this long before the Inventory Agent raises the same item again |
+| `currency` | GHS | GHS | |
+
+Tick interval: showcase 3000 ms (`NABIRA_SHOWCASE_TICK_MS`), sandbox 2000 ms (`NABIRA_SANDBOX_TICK_MS`).
+
+## Seed data (`src/domain/seed.ts`)
+
+**Items:** CEM-001 cement (100 / reorder 40 / target 120 / −15 per sale), ROD-012 iron rods, ROOF-04 roofing sheets, PVC-110 pipes, PNT-20W paint, NAIL-3 nails.
+
+**Suppliers (all fictional):** Adum Hardware Hub (formal), Tema Builders Wholesale (brief), Suame Cement Depot (WhatsApp), Takoradi Steel & Roofing (formal), Northern Star Supplies (WhatsApp).
+
+**Cement offers** (the original spec's A/B/C, plus one supplier that can only fill part of the order):
+
+| Supplier | Price | Floor (hidden) | Available | Lead |
+|---|---:|---:|---:|---:|
+| Adum Hardware Hub | 95 | 93 | 100 | 3 d |
+| Tema Builders Wholesale | 90 | 89 | 120 | 5 d |
+| Suame Cement Depot | 98 | 93 | 200 | 2 d |
+| Northern Star Supplies | 88 | 87 | **50** | 6 d |
