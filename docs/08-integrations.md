@@ -1,6 +1,10 @@
 # 08 · Integrations (Phase 4)
 
-**Principle:** businesses keep their system of record. Nabira reads items and vendors from it and writes back only **approved draft purchase orders**. Agents never call a provider's API directly; they go through a connector.
+**Default: Nabira's internal inventory.** It works on its own, forever, with nothing to connect. Integrations are optional sources chosen in Settings → Inventory source, and only a connected one can be chosen.
+
+**Zoho timing:** Zoho Inventory's trial lasts **14 days**, so we start it around **3–5 Jan 2027**, enough to build and verify the connector and record the video's "draft PO appears in Zoho" moment. When it expires, the integration shows *Disconnected* and the showcase keeps running on the internal inventory. **ERPNext** (open source, never expires) is the backup real connector if Zoho blocks us.
+
+**Principle:** businesses can keep their system of record. Nabira reads items and vendors from it and writes back only **approved draft purchase orders**. Agents never call a provider's API directly; they go through a connector.
 
 ## Connector interface (`src/server/connectors/types.ts`)
 
@@ -102,5 +106,5 @@ CEM-001,Portland cement 50kg,bags,100,40,120,92,15
 - ≤ 1 MB, ≤ 500 rows, UTF-8, comma or semicolon separated. Errors are reported by line number.
 - Imported items get `source = csv`. Suppliers stay simulated. For SKUs no seeded supplier sells, the sandbox generates three simulated offers around `unit_cost` (±10%, deterministic from the SKU) so the agents still have something to source.
 
-## Coming soon (shown honestly as "Coming soon")
-Odoo, ERPNext, QuickBooks Commerce, Sage, SAP Business One. Each needs only a new `InventoryConnector` implementation.
+## Coming soon (shown honestly as "Planned")
+ERPNext, Odoo, QuickBooks Online, Microsoft Dynamics 365 Business Central, SAP Business One, Sage, NetSuite. Each needs only a new `InventoryConnector` implementation.

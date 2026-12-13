@@ -13,6 +13,10 @@ export const GET = handle(async (req: NextRequest, ctx: RouteContext<"/api/w/[wo
 
 const SettingsPatch = z
   .object({
+    inventorySource: z.enum(["internal", "zoho_inventory", "csv"]),
+    approvalMode: z.enum(["human", "threshold", "autonomous"]),
+    autonomousMaxPurchase: z.number().min(0).max(10_000_000),
+    dailySpendCap: z.number().min(0).max(10_000_000),
     strategy: z.enum(["best_value", "lowest_price", "fastest_delivery"]),
     weights: z
       .object({ price: z.number().min(0).max(1), delivery: z.number().min(0).max(1), availability: z.number().min(0).max(1) })
@@ -33,6 +37,14 @@ const Patch = z.object({ settings: SettingsPatch.optional(), tick_interval_ms: z
 export const PATCH = handle(async (req: NextRequest, ctx: RouteContext<"/api/w/[world]">) => {
   const worldId = await resolveWorld(req, (await ctx.params).world, "write");
   const input = await body(req, Patch);
+  const source = input.settings?.inventorySource;
+  if (source && source !== "internal") {
+    const [integration] = await query(`select status from public.integrations where world_id = $1 and provider = $2`, [worldId, source]);
+    if (integration?.status !== "connected")
+      throw new HttpError(409, `Connect ${source === "zoho_inventory" ? "Zoho Inventory" : "a CSV import"} first, then make it the inventory source.`, "conflict");
+    const active = await query(`select count(*)::int as n from public.runs where world_id = $1 and status = 'active'`, [worldId]);
+    if (active[0].n > 0) throw new HttpError(409, "Finish or reject the active replenishment runs before switching inventory source.", "conflict");
+  }
   if (input.settings) await query(`update public.worlds set settings = settings || $2::jsonb where id = $1`, [worldId, JSON.stringify(input.settings)]);
   if (input.tick_interval_ms) await query(`update public.worlds set tick_interval_ms = $2 where id = $1`, [worldId, input.tick_interval_ms]);
   return ok(await worldSummary(worldId));

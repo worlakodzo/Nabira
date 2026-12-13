@@ -6,7 +6,7 @@
 import type { Db } from "../db";
 import { withTx } from "../db";
 import { emit, NODE } from "../events";
-import { purgeExpiredSandboxes, settingsFor, type WorldRow } from "../worlds";
+import { itemSourceOf, purgeExpiredSandboxes, settingsFor, type WorldRow } from "../worlds";
 import { parseSupplierQuote } from "../agents/quoteParsing";
 import { buildReplenishmentRequest, round2 } from "@/domain/replenishment";
 import { rankQuotes } from "@/domain/scoring";
@@ -90,8 +90,9 @@ async function consume(ctx: Ctx, itemId?: string, qtyOverride?: number): Promise
   const { db, world } = ctx;
   const items = await db.query(
     `select id, name, sku, unit, available_qty, consumption_qty from public.items
-      where world_id = $1 and consumption_qty > 0 order by sku for update`,
-    [world.id],
+      where world_id = $1 and source = $2 and archived_at is null and consumption_qty > 0
+      order by sku for update`,
+    [world.id, itemSourceOf(ctx.settings.inventorySource)],
   );
   if (!items.rowCount) return;
   // Deterministic round-robin: tick N consumes item N mod count.
@@ -144,13 +145,13 @@ async function evaluateInventory(ctx: Ctx): Promise<void> {
   const { db, world, now, settings } = ctx;
   const low = await db.query(
     `select i.* from public.items i
-      where i.world_id = $1 and i.available_qty <= i.reorder_point
+      where i.world_id = $1 and i.source = $4 and i.archived_at is null and i.available_qty <= i.reorder_point
         and not exists (select 1 from public.runs r where r.item_id = i.id and r.status = 'active')
         -- cooldown: don't re-raise straight after a person rejected it or it failed
         and not exists (select 1 from public.runs r where r.item_id = i.id and r.status in ('rejected', 'failed')
                           and r.completed_at > $2::timestamptz - make_interval(secs => $3))
       order by i.sku`,
-    [world.id, now, settings.reraiseCooldownSeconds],
+    [world.id, now, settings.reraiseCooldownSeconds, itemSourceOf(settings.inventorySource)],
   );
   for (const i of low.rows) {
     const request = buildReplenishmentRequest(
@@ -603,7 +604,7 @@ async function negotiate(ctx: Ctx, run: RunRow): Promise<void> {
 async function enterApproval(ctx: Ctx, run: RunRow, rec: Recommendation): Promise<void> {
   const winner = rec.winner!;
   const supplier = (await ctx.db.query(`select name, status from public.suppliers where id = $1`, [winner.supplierId])).rows[0];
-  const route = approvalRoute(winner.totalPrice, supplier.status, ctx.settings);
+  const route = approvalRoute(winner.totalPrice, supplier.status, ctx.settings, await spentToday(ctx));
   await ctx.db.query(
     `update public.runs set recommendation = recommendation || jsonb_build_object('route', $2::text, 'routeReason', $3::text) where id = $1`,
     [run.id, route.route, route.reason],
@@ -628,7 +629,7 @@ async function policyApproval(ctx: Ctx, run: RunRow): Promise<void> {
   const rec = run.recommendation!;
   const winner = rec.winner!;
   const supplier = (await ctx.db.query(`select status from public.suppliers where id = $1`, [winner.supplierId])).rows[0];
-  const route = approvalRoute(winner.totalPrice, supplier.status, ctx.settings);
+  const route = approvalRoute(winner.totalPrice, supplier.status, ctx.settings, await spentToday(ctx));
   if (route.route !== "auto") {
     // settings changed while waiting: hand it to a person
     await ctx.db.query(`update public.runs set next_action_at = $2 where id = $1`, [run.id, after(ctx.now, FAR_FUTURE_MS)]);
@@ -738,7 +739,7 @@ async function updateInventory(ctx: Ctx, run: RunRow): Promise<void> {
   const item = (
     await ctx.db.query(
       `update public.items i set available_qty = i.available_qty + $2,
-              source_qty = case when i.source = 'demo' then i.source_qty + $2 else i.source_qty end,
+              source_qty = case when i.source = 'internal' then i.source_qty + $2 else i.source_qty end,
               updated_at = now()
         from (select available_qty as before from public.items where id = $1) b
         where i.id = $1 returning b.before, i.available_qty, i.name, i.unit`,
@@ -884,6 +885,16 @@ async function saveRecommendation(ctx: Ctx, run: RunRow, rec: Recommendation, ex
   ]);
   run.recommendation = value as RunRow["recommendation"];
   run.recommended_supplier_id = rec.winner?.supplierId ?? null;
+}
+
+/** Purchase orders created today (UTC) in this world, for the daily spend cap. */
+async function spentToday(ctx: Ctx): Promise<number> {
+  const r = await ctx.db.query<{ total: number }>(
+    `select coalesce(sum(total_amount), 0) as total from public.purchase_orders
+      where world_id = $1 and status <> 'cancelled' and created_at >= date_trunc('day', $2::timestamptz)`,
+    [ctx.world.id, ctx.now],
+  );
+  return Number(r.rows[0].total);
 }
 
 async function bumpStats(db: Db, worldId: string, inc: Record<string, number>): Promise<void> {

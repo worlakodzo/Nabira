@@ -2,7 +2,7 @@
 
 import { query } from "./db";
 import type { EventRow } from "./events";
-import { settingsFor } from "./worlds";
+import { itemSourceOf, settingsFor } from "./worlds";
 import { daysOfCover, stockStatus } from "@/domain/replenishment";
 
 export async function worldSummary(worldId: string) {
@@ -35,7 +35,7 @@ export async function worldSummary(worldId: string) {
   };
 }
 
-export async function listEvents(worldId: string, opts: { after?: number; limit: number; runId?: string; before?: number }) {
+export async function listEvents(worldId: string, opts: { after?: number; limit: number; runId?: string; before?: number; actor?: string }) {
   const params: unknown[] = [worldId];
   let where = `world_id = $1`;
   if (opts.after !== undefined) {
@@ -50,6 +50,10 @@ export async function listEvents(worldId: string, opts: { after?: number; limit:
     params.push(opts.runId);
     where += ` and run_id = $${params.length}`;
   }
+  if (opts.actor) {
+    params.push(opts.actor);
+    where += ` and actor = $${params.length}`;
+  }
   params.push(opts.limit);
   // with `after`: oldest first (a feed catching up); otherwise newest page, returned oldest first
   const order = opts.after !== undefined ? "asc" : "desc";
@@ -58,17 +62,17 @@ export async function listEvents(worldId: string, opts: { after?: number; limit:
 }
 
 export async function listItems(worldId: string) {
+  const [w] = await query(`select kind, settings, tick_interval_ms from public.worlds where id = $1`, [worldId]);
+  const settings = settingsFor(w);
   const rows = await query(
     `select i.*,
             r.id as active_run_id, r.run_number as active_run_number, r.state as active_run_state
        from public.items i
        left join public.runs r on r.item_id = i.id and r.status = 'active'
-      where i.world_id = $1
+      where i.world_id = $1 and i.source = $2 and i.archived_at is null
       order by i.sku`,
-    [worldId],
+    [worldId, itemSourceOf(settings.inventorySource)],
   );
-  const [w] = await query(`select kind, settings, tick_interval_ms from public.worlds where id = $1`, [worldId]);
-  const settings = settingsFor(w);
   const n = Math.max(rows.length, 1);
   // Round-robin consumption: each item is consumed once every n ticks.
   const ticksPerDay = (settings.simDaySeconds * 1000) / w.tick_interval_ms;
@@ -111,7 +115,12 @@ export async function itemDetail(worldId: string, itemId: string) {
     `select id, run_number, state, status, started_at, completed_at from public.runs where item_id = $1 order by run_number desc limit 20`,
     [itemId],
   );
-  return { ...item, raw: raw?.raw ?? null, consumption: consumption.reverse(), runs };
+  const adjustments = await query(
+    `select id, delta, qty_before, qty_after, reason, note, actor, created_at from public.stock_adjustments
+      where item_id = $1 order by id desc limit 20`,
+    [itemId],
+  );
+  return { ...item, raw: raw?.raw ?? null, consumption: consumption.reverse(), runs, adjustments };
 }
 
 export async function listRuns(worldId: string, opts: { status?: string; limit: number }) {
@@ -242,4 +251,25 @@ export async function listPurchaseOrders(worldId: string) {
       where p.world_id = $1 order by p.created_at desc limit 100`,
     [worldId],
   );
+}
+
+export async function agentStats(worldId: string) {
+  const rows = await query(
+    `select actor,
+            count(*) filter (where at > now() - interval '1 hour')::int as events_last_hour,
+            count(*)::int as events_total,
+            max(at) as last_at
+       from public.events where world_id = $1 group by actor`,
+    [worldId],
+  );
+  const last = await query(
+    `select distinct on (actor) actor, label, at from public.events where world_id = $1 order by actor, id desc`,
+    [worldId],
+  );
+  const out: Record<string, { events_last_hour: number; events_total: number; last_event: { label: string; at: string } | null }> = {};
+  for (const r of rows) {
+    const l = last.find((x) => x.actor === r.actor);
+    out[r.actor] = { events_last_hour: r.events_last_hour, events_total: r.events_total, last_event: l ? { label: l.label, at: l.at } : null };
+  }
+  return out;
 }

@@ -79,3 +79,18 @@ The owner connects a Zoho org → items arrive with `source = zoho`, `raw` popul
 
 ## S12 · CSV import (Phase 4, manual)
 Upload a CSV with `sku,name,unit,quantity,reorder_point,target_level` → items replace the sandbox demo items; invalid rows are reported with line numbers.
+
+## S13 · Add an internal item ✅ automated
+Sandbox, autonomous mode. Add `TILE-30` (20 boxes, reorder 8, target 40, cost 55) → 3 simulated offers are created. Removing 50 → **409** (only 20 in stock). Adjust −15 "damaged" → 5 boxes → run for **35** boxes → auto-approved by policy → received → **40** boxes.
+
+## S14 · Daily spend cap ✅ automated
+Autonomous mode, `dailySpendCap` 5,000. The cement purchase (GHS 7,520) routes to a **person**; the reason names the daily cap.
+
+## S15 · Inventory source guard (checked with curl)
+`PATCH settings.inventorySource = "zoho_inventory"` without a connection → **409** "Connect Zoho Inventory first". With active runs → **409** "Finish or reject the active replenishment runs first".
+
+## S16 · Human-in-the-loop modes (manual, Settings dialog)
+Sandbox → Settings → Approvals:
+- *Always ask a person*: every run waits in Purchasing → Approvals.
+- *Ask above a threshold* (e.g. 5,000): cement (7,520) waits; nails (~1,000) auto-approve after the pause.
+- *Fully autonomous* with a max of 8,000: cement auto-approves; a 10,000 purchase waits.

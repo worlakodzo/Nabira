@@ -85,9 +85,13 @@ export const SEED_OFFERS: SeedOffer[] = [
 ];
 
 export const SHOWCASE_SETTINGS: WorldSettings = {
+  inventorySource: "internal",
   strategy: "best_value",
   weights: DEFAULT_WEIGHTS,
+  approvalMode: "threshold",
   autoApproveLimit: 20000,
+  autonomousMaxPurchase: 50000,
+  dailySpendCap: 0,
   autoApproveDelaySeconds: 8,
   autoReceive: true,
   simDaySeconds: 6,
@@ -99,12 +103,17 @@ export const SHOWCASE_SETTINGS: WorldSettings = {
 
 export const SANDBOX_SETTINGS: WorldSettings = {
   ...SHOWCASE_SETTINGS,
-  autoApproveLimit: 0,
+  approvalMode: "human",
   autoReceive: false,
   stepDelayMs: 2000,
 };
 
 export function mergeSettings(raw: unknown, base: WorldSettings): WorldSettings {
   const r = (raw && typeof raw === "object" ? raw : {}) as Partial<WorldSettings>;
-  return { ...base, ...r, weights: { ...base.weights, ...(r.weights ?? {}) } };
+  const merged = { ...base, ...r, weights: { ...base.weights, ...(r.weights ?? {}) } };
+  // Settings saved before approval modes existed: limit 0 meant "always ask".
+  if (r.approvalMode === undefined && r.autoApproveLimit !== undefined) {
+    merged.approvalMode = r.autoApproveLimit > 0 ? "threshold" : "human";
+  }
+  return merged;
 }

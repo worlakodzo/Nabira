@@ -6,7 +6,8 @@ import { approvalRoute } from "./policy";
 import { assertTransition, canTransition, statusForState, TRANSITIONS } from "./stateMachine";
 import { parseQuoteRules, isComplete } from "./quoteParser";
 import { supplierReply } from "./suppliers";
-import { SEED_OFFERS, SEED_SUPPLIERS, SEED_ITEMS } from "./seed";
+import { SEED_OFFERS, SEED_SUPPLIERS, SEED_ITEMS, SHOWCASE_SETTINGS, SANDBOX_SETTINGS, mergeSettings } from "./seed";
+import { generateOffers } from "./offers";
 import type { Item, ParsedQuote } from "./types";
 
 const cement: Item = {
@@ -118,14 +119,50 @@ describe("Negotiation", () => {
 });
 
 describe("Approval policy", () => {
-  const settings = { autoApproveLimit: 20000, currency: "GHS" };
-  it("auto-approves within the limit for approved suppliers", () => {
-    expect(approvalRoute(7520, "approved", settings).route).toBe("auto");
+  const base = { approvalMode: "threshold" as const, autoApproveLimit: 20000, autonomousMaxPurchase: 50000, dailySpendCap: 0, currency: "GHS" };
+  it("threshold: auto within the limit, a person above it", () => {
+    expect(approvalRoute(7520, "approved", base).route).toBe("auto");
+    expect(approvalRoute(25000, "approved", base).route).toBe("human");
   });
-  it("sends large purchases, held suppliers and limit 0 to a human", () => {
-    expect(approvalRoute(25000, "approved", settings).route).toBe("human");
-    expect(approvalRoute(100, "on_hold", settings).route).toBe("human");
-    expect(approvalRoute(100, "approved", { autoApproveLimit: 0, currency: "GHS" }).route).toBe("human");
+  it("human mode always asks; held suppliers always ask", () => {
+    expect(approvalRoute(10, "approved", { ...base, approvalMode: "human" }).route).toBe("human");
+    expect(approvalRoute(10, "on_hold", { ...base, approvalMode: "autonomous" }).route).toBe("human");
+  });
+  it("autonomous: acts alone up to its maximum", () => {
+    const auto = { ...base, approvalMode: "autonomous" as const };
+    expect(approvalRoute(45000, "approved", auto).route).toBe("auto");
+    expect(approvalRoute(60000, "approved", auto).route).toBe("human");
+    expect(approvalRoute(60000, "approved", { ...auto, autonomousMaxPurchase: 0 }).route).toBe("auto");
+  });
+  it("the daily spend cap overrides automatic approval", () => {
+    const capped = { ...base, approvalMode: "autonomous" as const, dailySpendCap: 30000 };
+    expect(approvalRoute(10000, "approved", capped, 15000).route).toBe("auto");
+    const r = approvalRoute(10000, "approved", capped, 25000);
+    expect(r.route).toBe("human");
+    expect(r.reason).toMatch(/daily cap/);
+  });
+  it("old settings without a mode keep their meaning", () => {
+    expect(mergeSettings({ autoApproveLimit: 0 }, SHOWCASE_SETTINGS).approvalMode).toBe("human");
+    expect(mergeSettings({ autoApproveLimit: 5000 }, SANDBOX_SETTINGS).approvalMode).toBe("threshold");
+  });
+});
+
+describe("Generated offers for new internal items", () => {
+  const codes = SEED_SUPPLIERS.map((s) => s.code);
+  it("are deterministic per SKU and near the unit cost", () => {
+    const a = generateOffers("TILE-30", 50, 200, codes);
+    expect(generateOffers("TILE-30", 50, 200, codes)).toEqual(a);
+    expect(a).toHaveLength(3);
+    for (const o of a) {
+      expect(o.unitPrice).toBeGreaterThanOrEqual(47);
+      expect(o.unitPrice).toBeLessThanOrEqual(56);
+      expect(o.floorPrice).toBeLessThanOrEqual(o.unitPrice);
+      expect(o.leadDays).toBeGreaterThanOrEqual(1);
+    }
+    expect(a[0].availableQty).toBeGreaterThanOrEqual(300); // first one can always restock fully
+  });
+  it("differ between SKUs", () => {
+    expect(generateOffers("A-1", 50, 100, codes)).not.toEqual(generateOffers("B-2", 50, 100, codes));
   });
 });
 

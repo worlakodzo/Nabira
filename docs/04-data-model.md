@@ -28,14 +28,18 @@ Schema source: `migrations/*.sql` (applied by `aws amplifygen3 local run` locall
 ### `items`
 | Column | Notes |
 |---|---|
-| source | `demo` \| `csv` \| `zoho` |
+| source | `internal` \| `csv` \| `zoho` (internal = Nabira's own inventory, the default) |
 | external_id | Zoho `item_id` / CSV row key |
 | source_qty | What the external system last reported |
 | available_qty | Working balance the agents use (the simulated overlay in connected mode). `≥ 0` |
 | reorder_point, target_level | Nabira's own thresholds (never written back to the ERP) |
 | consumption_qty | Units per simulated sale |
 | raw | The external record exactly as received ("Raw from Zoho" toggle) |
+| archived_at | Set when an internal item is archived; hidden and ignored by the engine |
 | unique | `(world_id, sku)` |
+
+### `stock_adjustments`
+Manual stock changes on internal items: `delta` (≠ 0), `qty_before`, `qty_after` (≥ 0), `reason` (`count_correction` \| `damaged` \| `returned` \| `received_outside` \| `other`), `note`, `actor`.
 
 ### `suppliers`, `supplier_offers`
 `suppliers`: `code` (stable seed key), `status` (`approved` \| `on_hold` \| `blocked`), `rating`, `is_simulated`, `source` (`demo` \| `zoho`), `external_vendor_id`, `persona` (`{tone, terms, signature}`).
@@ -89,3 +93,10 @@ Schema source: `migrations/*.sql` (applied by `aws amplifygen3 local run` locall
 
 ### `agent_chats`, `rate_limits` (Phase 3)
 Chat transcripts per world × agent; hourly buckets for rate-limiting public AI routes.
+
+## Migrations
+
+| File | What |
+|---|---|
+| `20261213011954_nabira_core_schema.sql` | All core tables |
+| `20261213111727_internal_inventory.sql` | `items.source` `demo` → `internal`; `items.archived_at`; `stock_adjustments` |

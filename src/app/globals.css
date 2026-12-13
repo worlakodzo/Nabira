@@ -15,6 +15,8 @@
   --warning: #c27c0e;
   --danger: #d23f3f;
   --running: #d4a017;
+  --hover: #efeee9;
+  --info: #2f6fdf;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -26,6 +28,7 @@
     --text-muted: #a19d95;
     --accent: #8b74ff;
     --accent-soft: #261f4d;
+    --hover: #22221f;
   }
 }
 :root[data-theme="dark"] {
@@ -37,6 +40,7 @@
   --text-muted: #a19d95;
   --accent: #8b74ff;
   --accent-soft: #261f4d;
+  --hover: #22221f;
 }
 
 @theme inline {
@@ -52,10 +56,29 @@
   --color-warning: var(--warning);
   --color-danger: var(--danger);
   --color-running: var(--running);
+  --color-hover: var(--hover);
+  --color-info: var(--info);
 }
 
 body {
   background: var(--bg);
   color: var(--text);
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+/* React Flow: blend into our surfaces */
+.react-flow__attribution { background: transparent; font-size: 9px; opacity: .6; }
+.react-flow__handle { width: 7px; height: 7px; min-width: 0; min-height: 0; background: var(--surface); border: 1.5px solid var(--text-muted); }
+.react-flow__controls { box-shadow: none; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.react-flow__controls-button { background: var(--surface); border-bottom: 1px solid var(--border); color: var(--text); }
+.react-flow__controls-button:hover { background: var(--hover); }
+.react-flow__controls-button svg { fill: currentColor; }
+
+@keyframes nabira-spin { to { transform: rotate(360deg); } }
+.animate-spin-slow { animation: nabira-spin 1.4s linear infinite; }
+@keyframes nabira-stripes { from { background-position: 0 0; } to { background-position: 16px 0; } }
+.progress-running {
+  background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.35) 0 4px, transparent 4px 8px);
+  background-size: 16px 16px;
+  animation: nabira-stripes .8s linear infinite;
 }

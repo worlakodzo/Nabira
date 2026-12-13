@@ -11,7 +11,12 @@ import {
   SHOWCASE_SETTINGS,
   mergeSettings,
 } from "@/domain/seed";
-import type { WorldSettings } from "@/domain/types";
+import type { InventorySource, WorldSettings } from "@/domain/types";
+
+/** items.source value for a world's active inventory source. */
+export function itemSourceOf(source: InventorySource): "internal" | "zoho" | "csv" {
+  return source === "zoho_inventory" ? "zoho" : source;
+}
 
 export const SHOWCASE_ID = "showcase";
 
@@ -82,7 +87,7 @@ export async function resetWorld(id: string): Promise<void> {
     await db.query(`delete from public.consumption_events where world_id = $1`, [id]);
     await db.query(`delete from public.supplier_offers where world_id = $1`, [id]);
     await db.query(`delete from public.suppliers where world_id = $1`, [id]);
-    await db.query(`delete from public.items where world_id = $1 and source = 'demo'`, [id]);
+    await db.query(`delete from public.items where world_id = $1 and source = 'internal'`, [id]);
     await db.query(`update public.worlds set tick_count = 0, last_tick_at = null, stats = '{}'::jsonb where id = $1`, [id]);
     await seedWorld(db, id);
   });
@@ -93,7 +98,7 @@ async function seedWorld(db: Db, worldId: string): Promise<void> {
     await db.query(
       `insert into public.items (world_id, source, name, sku, category, unit, source_qty, available_qty,
                                  reorder_point, target_level, consumption_qty, unit_cost, currency)
-       values ($1,'demo',$2,$3,$4,$5,$6,$6,$7,$8,$9,$10,'GHS')
+       values ($1,'internal',$2,$3,$4,$5,$6,$6,$7,$8,$9,$10,'GHS')
        on conflict (world_id, sku) do nothing`,
       [worldId, it.name, it.sku, it.category, it.unit, it.qty, it.reorderPoint, it.targetLevel, it.consumptionQty, it.unitCost],
     );
