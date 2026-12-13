@@ -30,7 +30,7 @@ Judging: Gate 1 week of 18 Jan · Gate 2 week of 25 Jan · finalist revisions we
 
 ## Submission checklist
 
-- [ ] Public URL live (Amplify Gen 3, free tier), and checked from a phone
+- [x] Public URL live: **https://nabira.amplify.app** (Amplify Gen 3, production, 13 Dec 2026); e2e 12/12. Still: check from a phone
 - [ ] Agent Toolkit proof: [BUILD_LOG.md](BUILD_LOG.md) + screenshots
 - [ ] GitHub repo public, README with run steps
 - [ ] Video < 3 min: problem (Ama) → Live page → sandbox approval → Zoho draft PO appears → savings KPI

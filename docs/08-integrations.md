@@ -1,51 +1,33 @@
-# 08 · Integrations (Phase 4)
+# 08 · Integrations
 
-**Default: Nabira's internal inventory.** It works on its own, forever, with nothing to connect. Integrations are optional sources chosen in Settings → Inventory source, and only a connected one can be chosen.
+> Last verified against the code: 13 Dec 2026.
 
-**Zoho timing:** Zoho Inventory's trial lasts **14 days**, so we start it around **3–5 Jan 2027**, enough to build and verify the connector and record the video's "draft PO appears in Zoho" moment. When it expires, the integration shows *Disconnected* and the showcase keeps running on the internal inventory. **ERPNext** (open source, never expires) is the backup real connector if Zoho blocks us.
+**Default: Nabira's internal inventory** (`items.source = 'internal'`). It works on its own, with nothing to connect. Other sources are optional:
 
-**Principle:** businesses can keep their system of record. Nabira reads items and vendors from it and writes back only **approved draft purchase orders**. Agents never call a provider's API directly; they go through a connector.
+| Source | Where | Who | Status |
+|---|---|---|---|
+| Internal inventory | every world | — | ✅ built (default) |
+| CSV import | sandboxes | the visitor | ✅ built |
+| Zoho Inventory | the showcase | the owner (signed in) | ✅ built and tested against a fake Zoho; **not yet connected to a real Zoho org** |
+| ERPNext, Odoo, QuickBooks Online, Dynamics 365 BC, SAP Business One, Sage, NetSuite | — | — | Planned only (shown as "Planned" on the Integrations page) |
 
-## Connector interface (`src/server/connectors/types.ts`)
+## How connectors work today
 
-```ts
-export interface InventoryConnector {
-  readonly provider: "demo" | "csv" | "zoho_inventory";
-  readonly capabilities: {
-    readItems: boolean;
-    readVendors: boolean;
-    createPurchaseOrder: boolean;   // draft PO in the external system
-    receiveGoods: boolean;          // external purchase-receive
-  };
-  getItems(): Promise<ExternalItem[]>;
-  getVendors?(): Promise<ExternalVendor[]>;
-  createPurchaseOrder?(req: PurchaseOrderRequest): Promise<{ externalId: string; number: string; url?: string }>;
-  getPurchaseOrder?(externalId: string): Promise<{ status: string; raw: unknown }>;
-}
+There is **no shared connector interface type** in the code. Each connector is its own module, and they meet in the database:
 
-export interface ExternalItem {
-  externalId: string; sku: string; name: string; unit: string;
-  quantity: number;            // → items.source_qty (and the initial available_qty)
-  unitCost?: number; currency?: string;
-  raw: unknown;                // → items.raw ("Raw from Zoho" toggle)
-}
-export interface ExternalVendor { externalId: string; name: string; email?: string; phone?: string; raw: unknown }
-export interface PurchaseOrderRequest {
-  vendorExternalId?: string; vendorName: string;
-  lines: { itemExternalId?: string; sku: string; quantity: number; unitPrice: number }[];
-  reference: string;           // our PO number, e.g. PO-0007
-  idempotencyKey: string;      // run:<id>
-}
-```
+- **One data model.** Every connector writes items into `items` (with its `source`: `internal`, `csv` or `zoho`) and vendors into `suppliers`. The engine and the agents read those tables and never call a provider directly.
+- **The active source** is `worlds.settings.inventorySource`. Only items from that source (and not archived) are consumed, evaluated and listed. A sandbox switches it in Settings (CSV must be imported first); the showcase's owner switches it on `/owner` (Zoho must be connected).
+- **Writing back** is Zoho-only: when the showcase's source is Zoho and the winning supplier is a Zoho vendor, the engine's "create purchase order" step calls `mirrorPurchaseOrder()` in `connectors/zoho/service.ts`.
+- **Nabira owns thresholds and the working balance.** Syncs and imports never overwrite `reorder_point`, `target_level` or (for Zoho) `available_qty` after the first import.
 
-The sync service (`connectors/sync.ts`) normalizes into `items` and `suppliers`. It upserts by `(world_id, sku)` and `(world_id, code)`, sets `last_synced_at`, writes `integrations.last_sync_result`, and never touches `reorder_point` or `target_level` (those are Nabira's).
+| Module | Does |
+|---|---|
+| `src/server/inventory.ts` | Internal inventory: add (+ simulated offers for new SKUs), edit, adjust stock, archive |
+| `src/server/connectors/csv.ts` | Import / re-import a CSV (update matching SKUs, archive missing ones), simulated offers for new SKUs, disconnect |
+| `src/server/connectors/zoho/client.ts` | Zoho OAuth (multi-DC), token refresh, items, vendors, create purchase order |
+| `src/server/connectors/zoho/service.ts` | Connect (store encrypted tokens), sync, auto-sync, PO mirroring, disconnect |
 
-## How judges see Zoho without logging in
-
-1. **The owner** (an email in `NABIRA_OWNER_EMAILS`, signed in with Amplify Gen 3 auth) connects a Zoho org once: *"Nabira Demo Hardware"*, seeded with the same six products.
-2. The **showcase** switches to `data_mode = connected`. Items come from Zoho (badge **Live · Zoho**). The simulator works on a separate **simulated balance** (`available_qty`) and never changes Zoho stock (`source_qty`).
-3. **Approved showcase purchases** create **draft POs in Zoho** (capped by `ZOHO_DAILY_PO_CAP`). Sandboxes never write to Zoho.
-4. The Inventory page reads **our synced copy**, never Zoho live per request. Sync runs at most every `ZOHO_SYNC_MINUTES`, triggered by the showcase tick, or on "Sync now" (owner).
+**Adding another ERP** (e.g. ERPNext) today means writing a module like `zoho/`: an API client, a sync that writes `items` (`source` = a new value, plus a migration widening the `items.source` check) and `suppliers`, and a branch in the engine's create-PO step for writing back. A shared `InventoryConnector` interface would make this cleaner, but it hasn't been extracted.
 
 ## Zoho Inventory ✅ built (tested against a fake Zoho; live test pending a Zoho org)
 
@@ -78,7 +60,7 @@ The sync service (`connectors/sync.ts`) normalizes into `items` and `suppliers`.
   - items → `items` with `source = zoho` (SKU from `sku`, else `item_id`); `source_qty` = Zoho stock; on first sight `available_qty` = Zoho stock and thresholds come from `reorder_level` (or 40% / 120%). Later syncs update `source_qty`, name, unit and cost, **never** `available_qty` or thresholds (those are Nabira's simulated balance and settings).
   - vendors → `suppliers` with `source = zoho` and `external_vendor_id`: **real vendor names, simulated quoting** (offers generated around each item's `purchase_rate`).
   - items gone from Zoho are archived (unless a run is restocking them).
-- **Purchase orders:** when the showcase's source is Zoho and the winning supplier is a Zoho vendor, an approved purchase is also created in Zoho (`reference_number` = our PO number), capped by `ZOHO_DAILY_PO_CAP`. Failures are recorded on the PO (`external_error`) and never stop the run. Goods receipt stays in Zoho; Nabira never changes Zoho stock.
+- **Purchase orders:** when the showcase's source is Zoho and the winning supplier is a Zoho vendor, an approved purchase is also created in Zoho as a purchase order (`reference_number` = our PO number; whether Zoho files it as Draft or Issued is not confirmed yet), capped by `ZOHO_DAILY_PO_CAP`. Failures are recorded on the PO (`external_error`) and never stop the run. Goods receipt stays in Zoho; Nabira never changes Zoho stock.
 - **Disconnect** revokes the refresh token, deletes the secrets, archives Zoho items and returns the showcase to the internal inventory (refused while a Zoho run is active).
 
 ### Setting it up (owner, once)
@@ -106,5 +88,5 @@ CEM-001,Portland cement 50kg,bags,100,40,120,92,15
 - SKUs no supplier sells get three simulated offers around `unit_cost` (deterministic per SKU). Items without a `unit_cost` can't be priced and are reported as unsourceable.
 - "Make it the active inventory" switches the sandbox to the CSV (only with no active runs). **Stop using CSV** archives its items and returns to the internal inventory.
 
-## Coming soon (shown honestly as "Planned")
-ERPNext, Odoo, QuickBooks Online, Microsoft Dynamics 365 Business Central, SAP Business One, Sage, NetSuite. Each needs only a new `InventoryConnector` implementation.
+## Planned (shown as "Planned" on the Integrations page)
+ERPNext, Odoo, QuickBooks Online, Microsoft Dynamics 365 Business Central, SAP Business One, Sage, NetSuite. None is built; see "Adding another ERP" above for what each would take.

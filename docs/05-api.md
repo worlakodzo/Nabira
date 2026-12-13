@@ -2,16 +2,16 @@
 
 Base URL: the app's origin (`http://localhost:3000` locally). All bodies are JSON. All responses are JSON.
 
-**Status:** ✅ = built and tested (Phase 1) · 🔜 = planned (phase noted).
+**Status:** every route marked ✅ is built and tested (13 Dec 2026). Nothing in this document is planned-only except the section "Not built".
 
 ## Conventions
 
 - **World-scoped routes** live under `/api/w/:world`, where `:world` is `showcase` or a sandbox id (`sbx_…`).
 - **Access** (`src/server/http.ts → resolveWorld`):
 
-  | | read (GET, tick) | write (everything else) |
+  | | read (GET, tick, chat, explain) | write (everything else) |
   |---|---|---|
-  | `showcase` | anyone | **403 `showcase_read_only`** (the policy runs it; owner tools come in Phase 4) |
+  | `showcase` | anyone | **403 `showcase_read_only`**: the policy runs it. The owner's tools are separate routes under `/api/owner` and `/api/integrations/zoho` |
   | `sbx_…` | only the browser whose `nabira_sandbox` cookie equals the id | same |
 
 - **Errors** always look like this:
@@ -26,7 +26,9 @@ Base URL: the app's origin (`http://localhost:3000` locally). All bodies are JSO
   | 403 | `forbidden` | sandbox belongs to another browser |
   | 404 | `not_found` / `sandbox_expired` | |
   | 409 | `conflict` | action not valid in the run's current state |
-  | 429 | `rate_limited` | 🔜 chat |
+  | 401 | `owner_only` | owner route without the owner's session |
+  | 429 | `rate_limited` | chat, explain, sandbox creation, CSV import over their hourly limits |
+  | 503 | `ai_disabled` | chat when AI is switched off |
   | 500 | `internal` | logged server-side; message is generic |
 
 - Unknown body fields are rejected (`.strict()`).
@@ -337,7 +339,7 @@ Archives the item (history kept) → `{ "archived": true }`. **409** while a run
 ### ✅ Agents
 | Route | Returns |
 |---|---|
-| `GET /api/agents` | `{ agents: AgentDefinition[] }`: id, name, kind (`ai`/`deterministic`), role, description, node, actor, instructions, examples, tools `{name, description, access, gated, implementedBy, input}`, triggers, handoffs (`src/agents/definitions.ts`) |
+| `GET /api/agents` | `{ agents: AgentDefinition[] }` from `src/agents/definitions.ts`: id, name, kind (`ai` = code + Claude, `deterministic` = no AI), role, description, node, actor, `runs` (how it runs), `aiUses` (`{what, when, fallback}`: exactly where Claude is used), `instructions` (the "Try it" system prompt), examples, `tools` (**workflow steps run by the engine**, `{name, description, access, gated, implementedBy, input}`; Claude does not call these), triggers, handoffs |
 | `GET /api/w/:world/agents` | The same plus `stats: { events_last_hour, events_total, last_event }` for this world |
 | `GET /api/w/:world/agents/:agentId` | One agent + stats + `policy` (the world's approval mode, limits, strategy, weights, negotiation) |
 | Activity | `GET /api/w/:world/events?actor=procurement_agent` |
@@ -359,10 +361,11 @@ The browser keeps the conversation: 1–12 turns, first and last from the user, 
 
 `POST /api/sandbox` is also rate-limited: `NABIRA_SANDBOXES_PER_HOUR` (10) per IP hash. `GET /api/health` reports `"ai": true|false`.
 
-### Planned AI
-| Route | Purpose |
+### Not built
+| What | Note |
 |---|---|
-| `POST /api/w/:world/agents/:agentId/chat` (streaming) | Token streaming for "Try it" (Phase 5 polish; today the reply arrives whole) |
+| Streaming chat replies | The "Try it" reply arrives whole (typically 4–8 s) |
+| Editing the showcase's settings | The showcase is read-only; the owner can only switch its source and reset it |
 
 ### ✅ Integrations, see [08-integrations.md](08-integrations.md)
 

@@ -83,7 +83,7 @@ npm run build                               # optional local check
 aws amplifygen3 deploy                      # → preview environment; prints the URL
 ```
 Before the first production deploy:
-1. `aws amplifygen3 integration connect bedrock --name nabira_ai --app nabira --env preview --env production` (Phase 3). Call the chosen model once in the Bedrock console first.
+1. `aws amplifygen3 integration connect bedrock --name nabira_ai --app nabira --env preview` (done), then `aws amplifygen3 integration connect --name nabira_ai --app nabira --env production` (done). Call the chosen model once in the Bedrock console first.
 2. Set variables and secrets ([07-environment.md](07-environment.md)): `aws amplifygen3 var set AI_ENABLED true -e preview` …
 3. Check the preview URL end to end (the S1 scenario in a sandbox).
 4. `aws amplifygen3 deploy -e production`, **only after the owner confirms**.
@@ -95,7 +95,9 @@ Logs: `aws amplifygen3 logs` (see the skill's `logs.md`). Rollback: `aws amplify
 | Environment | URL | Notes |
 |---|---|---|
 | preview | https://preview-fwz3--nabira.amplify.app | First deployed 13 Dec 2026 (`bv5p74rrev`), us-east-1, backend branch `source-upload` |
-| production | (not deployed yet) | `aws amplifygen3 deploy -e production --app nabira`, only with the owner's go-ahead |
+| **production** | **https://nabira.amplify.app** | First deployed 13 Dec 2026 (`wpopbj6oni`) with the owner's go-ahead; backend branch `production`, own database (3 migrations). Redeploy: `aws amplifygen3 deploy -e production --app nabira`, only with the owner's go-ahead |
+
+Production check (13 Dec): `/api/health` ai=true; Data API `42501`; sign-up `EMAIL_PASSWORD_SIGN_UP_DISABLED`; CSP present; AI chat answered from production data; **e2e 12/12** (`BASE_URL=https://nabira.amplify.app npm run test:e2e`).
 
 Post-deploy smoke test (13 Dec, preview): all 7 pages 200; showcase ticks; sandbox cement cycle completed (Suame, GHS 7,520, saved GHS 320, PO-0001 received, stock 120); cross-browser sandbox → 403; showcase write → 403; Data API on every table → `42501`; cookie HttpOnly + Secure.
 

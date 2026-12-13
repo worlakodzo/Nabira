@@ -7,7 +7,9 @@
 1. **Stock-outs.** She notices cement is low only when a customer is turned away.
 2. **Slow, manual buying.** Getting prices means calling or WhatsApp-ing three suppliers, then comparing replies in different formats ("@ 90 cedis", "GH₵90.00/bag", "can do 120, delivery Thurs") in her head.
 
-Nabira keeps her existing system and adds two agents that do this work. They never spend money without the approval policy or Ama saying yes.
+Nabira keeps her existing system (or gives her its own inventory) and adds two agents that do this work. They never spend money without the approval policy or Ama saying yes.
+
+**What "agent" means here:** each agent is a deterministic workflow run by Nabira's engine. Claude (Opus 5.5 on Amazon Bedrock) handles the language work at four points: reading suppliers' replies, wording the negotiation message, explaining the recommendation, and answering questions. It never decides a number, a supplier or a purchase. The exact split is in [02-architecture.md](02-architecture.md#agents-code-and-ai).
 
 > Ama Mensah Building Supplies and all suppliers in the demo are fictional. All demo data is labelled *simulated* in the UI.
 
@@ -25,31 +27,33 @@ Then **"Run your own"** gives them a private sandbox where *they* are the approv
 
 | Requirement | How we meet it |
 |---|---|
-| Built with the new AWS Amplify, free tier | Amplify Gen 3: hosting, managed Postgres backend and Bedrock integration, on the free Basic plan |
+| Built with the new AWS Amplify, free tier | Amplify Gen 3: hosting, managed Postgres backend, auth and the Bedrock integration, on the free Basic plan. Live at https://nabira.amplify.app |
 | Agent Toolkit proof | Amplify skill installed through the AWS Agent Toolkit and used throughout; see [BUILD_LOG.md](BUILD_LOG.md) |
 | Live at a public URL during judging | Lazy tick + daily keep-alive ping so the free-plan backend never idles out ([10-runbook.md](10-runbook.md#keep-alive)) |
 | Repo + README | This repo; root README links here |
-| Demo video < 3 min, article 500+ words | Phase 6 ([11-plan.md](11-plan.md)) |
+| Demo video < 3 min, article 500+ words | Drafted (kept outside this repo) |
 | One category tag | `#commercial-potential` |
 
 ### Scoring criteria → what earns the points
 
 | Criterion (25% each) | Our answer |
 |---|---|
-| **Innovation**: fresh idea, creative use of Amplify and AWS | Two agents with a typed handoff; Bedrock **reads messy supplier replies** into a validated schema; **one bounded negotiation round** against simulated suppliers with hidden price floors; a "lazy tick" that runs a live simulation on a platform without cron |
-| **Craft**: clean UI, reliable at its URL, good repo and README | Deterministic engine with unit and integration tests; every step persisted and replayable; Simulated/Live labels everywhere; Docker test; runbook |
+| **Innovation**: fresh idea, creative use of Amplify and AWS | Two workflow agents with a typed handoff; Claude on Bedrock **reads messy supplier replies** into a validated schema and words **one bounded negotiation** (the price outcome is calculated by the engine against simulated suppliers' hidden floors); a "lazy tick" that runs a live simulation on a platform without cron |
+| **Craft**: clean UI, reliable at its URL, good repo and README | Deterministic engine; 55 unit, 18 integration and 12 real-browser e2e checks; every step persisted and visible on the run page; Simulated labels on demo data; Docker test; runbook |
 | **Usefulness**: real user, real problem | Ama's stock-outs and quote-chasing; KPIs show lost sales avoided and money saved through negotiation |
 | **Storytelling**: article and video | The live canvas *is* the video; the "aha" was the lazy tick (Amplify Gen 3 has no cron) |
 
 ## Scope
 
-**In:** Inventory Agent, Procurement Agent, workflow engine, consumption simulator, supplier directory, RFQs and quotes, negotiation, approval (policy and human), purchase orders, goods receipt, event timeline, Zoho Inventory connector, CSV connector, agent chat ("Try it").
+**Built:** Inventory Agent, Procurement Agent, workflow engine, consumption simulator, internal inventory, supplier directory, RFQs and quotes, negotiation, approval (policy and human, three modes), purchase orders, goods receipt, event timeline and live canvas, CSV import, Zoho Inventory connector (built and tested against a fake Zoho; not yet connected to a real Zoho org), owner sign-in, agent chat ("Try it").
+
+**Not built:** a replay/scrubber for past events, supplier stock that changes with orders (supplier quantities are fixed), editing the showcase's settings in the app.
 
 **Out:** a full ERP, accounting, warehouse management, real supplier email/WhatsApp, payments, user accounts for visitors.
 
 ## Decisions vs the original spec
 
-The original spec ([implementation-doc.md](implementation-doc.md)) stays the source of the business rules. These changes were agreed on 13 Dec 2026:
+The original spec (`implementation-doc.md`, no longer in this repo) set the business rules. Where the build differs from it, these changes were agreed on 13 Dec 2026:
 
 | Original | Now | Why |
 |---|---|---|
@@ -59,10 +63,10 @@ The original spec ([implementation-doc.md](implementation-doc.md)) stays the sou
 | Server scheduler | **Lazy tick** (viewers' pages advance the clock, at most once per interval) | Gen 3 has no cron or background jobs |
 | Realtime timeline | **Polling** with an event cursor (2.5 s) | Gen 3 has no WebSockets; same approach as InceptionForce's Live page |
 | Organization/tenant model + Cognito | **Worlds**: one public showcase, plus a private sandbox per visitor (cookie, 24 h) | Judges won't create accounts. Owner sign-in is needed only to connect Zoho |
-| AI only explains | AI also **reads quotes** and writes the negotiation and RFQ messages; numbers and decisions stay deterministic | Gives the agents real work without letting a model spend money |
+| AI only explains | AI also **reads quotes** and **words the negotiation message** (RFQs and supplier replies stay templates); numbers and decisions stay deterministic | Gives the agents real language work without letting a model decide or spend money |
 | — | **Approval policy** (auto-approve up to a limit) | Lets the showcase finish cycles unattended; sandboxes default to "always ask a human" |
 | — | **Negotiation round** | The visible "agent" moment; the savings show up in the KPIs |
-| — | **CSV connector** | Judges can try their own inventory; proves the connector abstraction |
+| — | **CSV connector** | Judges can try their own inventory in a sandbox |
 | Settings page | A **Settings dialog** (left-nav sections, like InceptionForce's settings modals): inventory source, approvals, procurement, receiving, simulation | One place for every policy; easy to extend |
-| Zoho as the main inventory | **Internal inventory is the default** (add items, adjust stock, receive goods). Zoho Inventory, CSV and other ERPs are optional sources chosen in Settings | Zoho's 14-day trial would expire mid-judging; the app must work forever on its own (agreed 13 Dec 2026) |
+| Zoho as the main inventory | **Internal inventory is the default** (add items, adjust stock, receive goods). CSV (sandbox, via Settings) and Zoho Inventory (showcase, owner only) are optional sources | The app must work on its own; Zoho needs an owner account. (Zoho turned out to have a forever-free plan after its trial, so a live connection is possible too.) |
 | Approval limit only | **Three human-in-the-loop modes**: always ask, ask above a threshold, fully autonomous, plus a per-purchase maximum and a daily spend cap | "Autonomous within budget", a guardrail real businesses ask for |

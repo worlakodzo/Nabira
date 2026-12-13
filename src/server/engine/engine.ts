@@ -785,7 +785,7 @@ async function updateInventory(ctx: Ctx, run: RunRow): Promise<void> {
     from: NODE.stock,
     to: NODE.inventoryAgent,
     label: `${item.name}: ${Number(item.before)} → ${Number(item.available_qty)} ${item.unit}`,
-    detail: ctx.world.data_mode === "connected" ? "Simulated balance updated; live stock changes only through the ERP" : "Simulated stock updated",
+    detail: ctx.settings.inventorySource === "internal" ? "Simulated stock updated" : "Nabira's simulated balance updated; the connected system's own stock is not changed",
     data: { state: "inventory_updated", before: Number(item.before), after: Number(item.available_qty) },
   });
   await transition(ctx, run, "inventory_updated", "inventory_agent", ctx.settings.stepDelayMs / 2);

@@ -1,9 +1,15 @@
-// The three workers on the canvas. Static definitions shown on the Agents pages;
-// the instructions double as the system prompts the Bedrock agents use (Phase 3).
-// Every tool maps to real engine code: nothing here is decorative.
+// The three workers on the canvas, as shown on the Agents pages.
+//
+// How they actually run (docs/02-architecture.md "Agents: code and AI"):
+//  - Every workflow step below (`tools`) is deterministic engine code. Claude does not
+//    choose or call these; the workflow engine runs them in order.
+//  - Claude (Opus 5.5 on Bedrock) is used only where `aiUses` says: reading supplier
+//    quotes, wording the negotiation message, the recommendation note, and "Try it" chat.
+//  - `instructions` is the system prompt for this agent's "Try it" chat.
 
 export type AgentId = "inventory" | "procurement" | "simulator";
 
+/** A workflow step the engine runs for this agent (deterministic code, not called by the model). */
 export interface AgentTool {
   name: string;
   description: string;
@@ -36,8 +42,14 @@ export interface AgentDefinition {
   /** canvas node id + the event actor this agent writes as */
   node: string;
   actor: string;
+  /** One line on how this agent runs. */
+  runs: string;
+  /** Exactly where Claude is involved for this agent. Empty = never. */
+  aiUses: { what: string; when: string; fallback: string }[];
+  /** System prompt for the "Try it" chat. */
   instructions: string;
   examples: string[];
+  /** Workflow steps, run by the engine in order. */
   tools: AgentTool[];
   triggers: AgentTrigger[];
   handoffs: AgentHandoff[];
@@ -52,6 +64,8 @@ export const AGENTS: AgentDefinition[] = [
     description: "Watches stock levels, spots items at their reorder point and hands a precise replenishment request to procurement.",
     node: "agent:inventory",
     actor: "inventory_agent",
+    runs: "Deterministic engine code on every tick. Claude is not involved in detecting shortages or deciding quantities.",
+    aiUses: [{ what: "Answers questions in \"Try it\"", when: "Only when someone asks", fallback: "Chat is unavailable when AI is off" }],
     instructions: [
       "You are the Inventory Agent for a small business. You watch stock levels in the active inventory source and make sure nothing runs out.",
       "",
@@ -92,6 +106,13 @@ export const AGENTS: AgentDefinition[] = [
     description: "Finds suppliers, sends RFQs, reads their replies, negotiates once, recommends the best offer and places the order after approval.",
     node: "agent:procurement",
     actor: "procurement_agent",
+    runs: "Deterministic engine code, step by step. Claude reads supplier replies and writes text; the engine makes every decision.",
+    aiUses: [
+      { what: "Reads each supplier's reply into price, quantity, lead time and terms (strict schema)", when: "Every quote, in the \"Quotes\" step", fallback: "Rules parser (also after the hourly AI budget)" },
+      { what: "Words the one negotiation message (must quote both prices exactly)", when: "Only if the best offer isn't the cheapest", fallback: "Fixed template" },
+      { what: "Writes the \"Procurement Agent's note\" explaining the recommendation", when: "When someone opens the run page (cached)", fallback: "Note not shown" },
+      { what: "Answers questions in \"Try it\"", when: "Only when someone asks", fallback: "Chat is unavailable when AI is off" },
+    ],
     instructions: [
       "You are the Procurement Agent. You receive replenishment requests from the Inventory Agent and buy the stock at the best value.",
       "",
@@ -107,9 +128,9 @@ export const AGENTS: AgentDefinition[] = [
     tools: [
       { name: "find_suppliers", description: "Suppliers with an offer for the SKU that are not blocked", access: "read", implementedBy: "engine.sourceSuppliers", input: { sku: "string" } },
       { name: "send_rfq", description: "Send a request for quotation (simulated)", access: "write", implementedBy: "engine.sendRfqs", input: { run_id: "uuid", supplier_id: "uuid" } },
-      { name: "read_quote", description: "Extract price, quantity, lead time and terms from a supplier's reply (AI, schema-validated; rules fallback)", access: "read", implementedBy: "agents/quoteParsing.parseSupplierQuote", input: { quote_id: "uuid" } },
+      { name: "read_quote", description: "Extract price, quantity, lead time and terms from a supplier's reply. Uses Claude (schema-validated), falls back to the rules parser", access: "read", implementedBy: "agents/quoteParsing.parseSupplierQuote", input: { quote_id: "uuid" } },
       { name: "rank_quotes", description: "Deterministic weighted ranking for the run's strategy", access: "read", implementedBy: "domain/scoring.rankQuotes", input: { run_id: "uuid" } },
-      { name: "negotiate", description: "One counter-offer to the recommended supplier", access: "write", implementedBy: "engine.negotiate", input: { run_id: "uuid" } },
+      { name: "negotiate", description: "One counter-offer to the recommended supplier. Claude words the message; the price the supplier accepts is calculated by the engine", access: "write", implementedBy: "engine.negotiate", input: { run_id: "uuid" } },
       { name: "request_approval", description: "Route the purchase through the approval policy", access: "write", implementedBy: "engine.enterApproval", input: { run_id: "uuid" } },
       { name: "create_purchase_order", description: "Create the PO (simulated, or a draft in the connected ERP). Exactly one per run.", access: "write", gated: true, implementedBy: "engine.createPurchaseOrder", input: { run_id: "uuid" } },
     ],
@@ -130,6 +151,8 @@ export const AGENTS: AgentDefinition[] = [
     description: "Stands in for customers: sells stock on a fixed rotation so the agents have something to react to. Not AI.",
     node: "source:simulator",
     actor: "simulator",
+    runs: "Deterministic engine code on every tick while demand is on.",
+    aiUses: [],
     instructions: [
       "Deterministic. Not an AI agent.",
       "Each tick sells `consumption qty` units of the next item in SKU order (round-robin).",
@@ -146,6 +169,15 @@ export const AGENTS: AgentDefinition[] = [
     ],
     handoffs: [],
   },
+];
+
+/** The read-only tools Claude may call in "Try it" chat (src/server/agents/chat.ts). Same set for both agents. */
+export const CHAT_TOOLS: { name: string; description: string }[] = [
+  { name: "list_items", description: "Items in the active inventory with stock, thresholds, days of cover and status" },
+  { name: "list_runs", description: "Replenishment runs: item, quantity, state, supplier, total, savings" },
+  { name: "get_run", description: "One run in full: request, every quote with score and rank, negotiation, approval, purchase order" },
+  { name: "list_suppliers", description: "Suppliers with location, status, price list and order history" },
+  { name: "get_overview", description: "KPIs and the world's approval policy and ranking settings" },
 ];
 
 export function getAgent(id: string): AgentDefinition | undefined {

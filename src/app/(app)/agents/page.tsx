@@ -12,7 +12,7 @@ export default function AgentsPage() {
     <div className="mx-auto max-w-6xl">
       <PageHeader
         title="Agents"
-        subtitle="Two AI agents and the deterministic simulator that feeds them. Each one only acts through the tools listed on its page."
+        subtitle="Two agents and the simulator that feeds them. All three run as deterministic workflow code; Claude (on Amazon Bedrock) reads supplier replies, writes text and answers questions. Each agent's page says exactly where."
       />
       <ErrorBanner error={error} onRetry={refetch} />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -42,7 +42,7 @@ export default function AgentsPage() {
                 <p className="mt-3 line-clamp-3 text-sm text-muted">{a.description}</p>
                 <div className="mt-auto flex items-center gap-3 pt-4 text-xs text-muted">
                   <span className="flex items-center gap-1">
-                    <Wrench className="h-3.5 w-3.5" /> {a.tools.length} tools
+                    <Wrench className="h-3.5 w-3.5" /> {a.tools.length} workflow steps
                   </span>
                   <span>{a.stats.events_last_hour} actions in the last hour</span>
                 </div>
