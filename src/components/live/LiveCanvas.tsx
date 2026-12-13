@@ -93,7 +93,7 @@ export function LiveCanvas({
     }),
     worker("agent:inventory", POS.inventory, {
       title: "Inventory Agent",
-      tag: "AI agent",
+      tag: "Agent",
       subtitle: run ? `${run.item.sku} · buy ${run.request.recommended_purchase_quantity}` : "watching stock",
       icon: "inventory",
       status: v("agent:inventory").status,
@@ -102,7 +102,7 @@ export function LiveCanvas({
     }),
     worker("agent:procurement", POS.procurement, {
       title: "Procurement Agent",
-      tag: "AI agent",
+      tag: "Agent",
       subtitle: winner ? `GHS ${Math.round(winner.totalPrice).toLocaleString("en-GH")}` : run ? "sourcing" : "waiting",
       icon: "procurement",
       status: v("agent:procurement").status,

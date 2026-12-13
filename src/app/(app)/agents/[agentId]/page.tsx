@@ -8,6 +8,7 @@ import { cn } from "@/lib/cn";
 import { useAgent, useAgentActivity } from "@/lib/hooks";
 import { ACTOR_LABEL, ago, clock, money, strategyLabel } from "@/lib/format";
 import type { AgentDetail } from "@/lib/api";
+import { CHAT_TOOLS } from "@/agents/definitions";
 import { Badge, Button, EmptyState, ErrorBanner, Skeleton, StatusIcon } from "@/components/ui";
 import { Markdown } from "@/components/ui/Markdown";
 import { useWorld } from "@/components/world";
@@ -23,8 +24,8 @@ const GROUPS: { label: string; pages: { id: Page; label: string; icon: typeof In
 
 const SUBTITLES: Record<Page, string> = {
   overview: "Who this agent is, at a glance.",
-  instructions: "What the agent is told. Its numbers always come from the workflow engine.",
-  tools: "Everything it can do. Each tool maps to code in the engine.",
+  instructions: "The system prompt for this agent's \"Try it\" chat. Workflow decisions don't use it: the engine makes them.",
+  tools: "The workflow steps the engine runs for this agent (code), and the read-only tools Claude may use in \"Try it\".",
   permissions: "What it may do without asking. Set in Settings → Approvals.",
   triggers: "What starts it.",
   handoffs: "Who it passes work to, and what it passes.",
@@ -55,7 +56,13 @@ export default function AgentDetailPage() {
               <span className={cn("h-1.5 w-1.5 rounded-full", agent.stats.events_last_hour > 0 ? "bg-success" : "bg-muted")} />
               {agent.stats.events_last_hour > 0 ? "Active" : "Idle"}
             </Badge>
-            {agent.kind === "deterministic" ? <Badge>Deterministic · not AI</Badge> : <Badge tone="accent">AI agent</Badge>}
+            {agent.kind === "deterministic" ? (
+              <Badge>Deterministic · not AI</Badge>
+            ) : (
+              <Badge tone="accent" title="Runs as deterministic code; Claude is used only where the Overview lists">
+                AI agent
+              </Badge>
+            )}
           </div>
           <div className="text-xs text-muted">{agent.role}</div>
         </div>
@@ -146,14 +153,33 @@ function Overview({ agent }: { agent: AgentDetail }) {
           <dd>{agent.role}</dd>
           <dt className="text-muted">Description</dt>
           <dd>{agent.description}</dd>
-          <dt className="text-muted">Engine</dt>
-          <dd>{agent.kind === "ai" ? "Claude Opus 5.5 on Amazon Bedrock, inside the deterministic workflow engine" : "Plain code: no model involved"}</dd>
+          <dt className="text-muted">How it runs</dt>
+          <dd>{agent.runs}</dd>
         </dl>
+      </Section>
+      <Section title="Where Claude is used">
+        {agent.aiUses.length === 0 ? (
+          <p className="text-sm text-muted">Never. This is plain code; no model is involved.</p>
+        ) : (
+          <>
+            <ul className="divide-y divide-border text-sm">
+              {agent.aiUses.map((u) => (
+                <li key={u.what} className="py-2">
+                  <div>{u.what}</div>
+                  <div className="text-xs text-muted">
+                    {u.when} · if unavailable: {u.fallback}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-xs text-muted">Model: Claude Opus 5.5 on Amazon Bedrock. Everything else this agent does is deterministic engine code.</p>
+          </>
+        )}
       </Section>
       <Section title="At a glance">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[
-            ["Tools", agent.tools.length, "it can use"],
+            ["Steps", agent.tools.length, "run by the engine"],
             ["Ask first", `${gated}/${writes}`, "writes need approval"],
             ["Triggers", agent.triggers.length, "start it on its own"],
             ["Handoffs", agent.handoffs.length, "to others"],
@@ -203,26 +229,45 @@ function Instructions({ agent }: { agent: AgentDetail }) {
 
 function Tools({ agent }: { agent: AgentDetail }) {
   return (
-    <div className="space-y-2">
-      {agent.tools.map((t) => (
-        <div key={t.name} className="rounded-lg border border-border bg-surface px-4 py-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <code className="text-sm font-semibold">{t.name}</code>
-            <Badge tone={t.access === "read" ? "neutral" : "info"}>{t.access === "read" ? "Read-only" : "Writes"}</Badge>
-            {t.gated && <Badge tone="warning">Needs approval</Badge>}
+    <>
+      <h3 className="mb-2 text-sm font-semibold">Workflow steps</h3>
+      <p className="mb-3 text-xs text-muted">Run by the workflow engine in order. Deterministic code; Claude does not choose or call these.</p>
+      <div className="space-y-2">
+        {agent.tools.map((t) => (
+          <div key={t.name} className="rounded-lg border border-border bg-surface px-4 py-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <code className="text-sm font-semibold">{t.name}</code>
+              <Badge tone={t.access === "read" ? "neutral" : "info"}>{t.access === "read" ? "Read-only" : "Writes"}</Badge>
+              {t.gated && <Badge tone="warning">Needs approval</Badge>}
+            </div>
+            <p className="mt-1 text-sm text-muted">{t.description}</p>
+            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+              <span>
+                Input: <code>{Object.keys(t.input).length ? Object.entries(t.input).map(([k, v]) => `${k}: ${v}`).join(", ") : "none"}</code>
+              </span>
+              <span>
+                Code: <code>{t.implementedBy}</code>
+              </span>
+            </div>
           </div>
-          <p className="mt-1 text-sm text-muted">{t.description}</p>
-          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
-            <span>
-              Input: <code>{Object.keys(t.input).length ? Object.entries(t.input).map(([k, v]) => `${k}: ${v}`).join(", ") : "none"}</code>
-            </span>
-            <span>
-              Code: <code>{t.implementedBy}</code>
-            </span>
+        ))}
+      </div>
+      {agent.kind === "ai" && (
+        <>
+          <h3 className="mb-2 mt-6 text-sm font-semibold">&quot;Try it&quot; chat tools</h3>
+          <p className="mb-3 text-xs text-muted">The only tools Claude can call, and only in chat. All read-only: it can look things up, not change anything.</p>
+          <div className="space-y-2">
+            {CHAT_TOOLS.map((t) => (
+              <div key={t.name} className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface px-4 py-2.5">
+                <code className="text-sm font-semibold">{t.name}</code>
+                <Badge>Read-only</Badge>
+                <span className="text-sm text-muted">{t.description}</span>
+              </div>
+            ))}
           </div>
-        </div>
-      ))}
-    </div>
+        </>
+      )}
+    </>
   );
 }
 

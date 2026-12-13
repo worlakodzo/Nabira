@@ -100,7 +100,7 @@ export default function IntegrationsPage() {
           </div>
         ))}
       </div>
-      <p className="mt-3 text-xs text-muted">Each one is a single connector behind the same interface (items, vendors, draft purchase order). The agents don&apos;t change.</p>
+      <p className="mt-3 text-xs text-muted">Each would be a new connector module that writes items and vendors into Nabira&apos;s shared item and supplier tables, as the CSV and Zoho connectors do. The agents don&apos;t change.</p>
 
       {csvOpen && <CsvImportModal onClose={() => setCsvOpen(false)} />}
     </div>

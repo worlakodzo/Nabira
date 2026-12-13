@@ -16,12 +16,12 @@ Schema source: `migrations/*.sql` (applied by `aws amplifygen3 local run` locall
 | id | text PK | `showcase` or `sbx_<20 chars>` |
 | kind | text | `showcase` \| `sandbox` |
 | name | text | Shown in the header |
-| data_mode | text | `demo` \| `connected` |
+| data_mode | text | **Unused** (always `demo`); superseded by `settings.inventorySource` |
 | sim_running | bool | Consumption on/off |
 | tick_interval_ms | int | 500–60000 |
 | tick_count | bigint | Drives round-robin consumption |
 | last_tick_at | timestamptz | Tick claim guard |
-| settings | jsonb | Merged over defaults ([03-domain.md](03-domain.md#world-settings-worldssettings-merged-over-defaults)) |
+| settings | jsonb | Merged over defaults ([03-domain.md](03-domain.md#world-settings-worldssettings-merged-over-defaults)), including `inventorySource` and `approvalMode` |
 | stats | jsonb | Counters: `consumed`, `lost_sales`, `runs_started`, `runs_completed`, `pos_created`, `spend`, `savings` |
 | expires_at | timestamptz | Sandboxes only |
 
@@ -54,7 +54,7 @@ Manual stock changes on internal items: `delta` (≠ 0), `qty_before`, `qty_afte
 | strategy | `best_value` \| `lowest_price` \| `fastest_delivery` |
 | recommended_supplier_id | Current winner |
 | recommendation | `Recommendation` JSON: ranked quotes with scores, winner, cheapest, fastest, reasons, `savings`, `route`, `routeReason` |
-| ai | Cached AI explanations (Phase 3) |
+| ai | `{ explanation: { key, text, model, at } }`: the cached "Procurement Agent's note" (Claude use 3) |
 | next_action_at | When the engine next steps it (far future = waiting for a person) |
 | attempts, last_error | Retry bookkeeping |
 | **unique partial index** | `(item_id) where status = 'active'`: duplicate prevention |
@@ -87,12 +87,15 @@ Manual stock changes on internal items: `delta` (≠ 0), `qty_before`, `qty_afte
 | data | Structured payload; `data.state` = the run state this event belongs to |
 | level | `info` \| `success` \| `warning` \| `error` |
 
-### `integrations`, `private.integration_secrets` (Phase 4)
+### `integrations`, `private.integration_secrets`
 `integrations`: one per world × provider (`zoho_inventory` \| `csv`): `status`, `external_org_id`, `external_org_name`, `data_center`, `last_synced_at`, `last_sync_result`, `last_error`.
 `integration_secrets`: `ciphertext` = AES-256-GCM(JSON tokens) with `NABIRA_ENCRYPTION_KEY`.
 
-### `agent_chats`, `rate_limits` (Phase 3)
-Chat transcripts per world × agent; hourly buckets for rate-limiting public AI routes.
+### `rate_limits`
+Fixed-window counters, `bucket` → `count`, `expires_at`. Buckets: `chat:<ip hash>`, `explain:<ip hash>`, `sandbox:<ip hash>`, `csv:<ip hash>` (per-visitor limits) and `ai:<world id>` (the engine's hourly AI budget).
+
+### `agent_chats` (unused)
+Created by the first migration for chat transcripts, but **nothing reads or writes it**: "Try it" chat history lives only in the browser, which sends the last 12 turns with each message.
 
 ## Migrations
 

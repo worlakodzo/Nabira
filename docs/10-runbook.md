@@ -83,7 +83,7 @@ npm run build                               # optional local check
 aws amplifygen3 deploy                      # → preview environment; prints the URL
 ```
 Before the first production deploy:
-1. `aws amplifygen3 integration connect bedrock --name nabira_ai --app nabira --env preview --env production` (Phase 3). Call the chosen model once in the Bedrock console first.
+1. `aws amplifygen3 integration connect bedrock --name nabira_ai --app nabira --env preview` (done), then `aws amplifygen3 integration connect --name nabira_ai --app nabira --env production` (done). Call the chosen model once in the Bedrock console first.
 2. Set variables and secrets ([07-environment.md](07-environment.md)): `aws amplifygen3 var set AI_ENABLED true -e preview` …
 3. Check the preview URL end to end (the S1 scenario in a sandbox).
 4. `aws amplifygen3 deploy -e production`, **only after the owner confirms**.

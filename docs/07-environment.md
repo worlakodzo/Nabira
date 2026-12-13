@@ -29,7 +29,7 @@ Never put a `DATABASE_URL` in any env file: db-js resolves the database. Nothing
 | `NABIRA_DB_POOL_MAX` | variable | `5` | pg pool size per server instance |
 | `NABIRA_VERSION` | variable | `dev` | Shown by `/api/health`; set to the git SHA in CI |
 
-## Nabira: AI (Phase 3)
+## Nabira: AI
 
 | Name | Kind | Default | Purpose |
 |---|---|---|---|
@@ -48,7 +48,7 @@ Never put a `DATABASE_URL` in any env file: db-js resolves the database. Nothing
 
 Locally, put a Bedrock API key in `.env.local` as `AWS_BEARER_TOKEN_BEDROCK`, or run `aws login` (the SDK falls back to the AWS credential chain). Check it with `npm run ai:smoke`. Or leave `AI_ENABLED=false`.
 
-## Nabira: Zoho Inventory (Phase 4)
+## Nabira: Zoho Inventory and owner
 
 | Name | Kind | Example | Purpose |
 |---|---|---|---|

@@ -1,6 +1,8 @@
 # 03 · Domain rules
 
-Everything here is deterministic and lives in `src/domain` (pure) and `src/server/engine/engine.ts` (persistence). **The AI never decides a number, a ranking or an approval.**
+> Last verified against the code: 13 Dec 2026.
+
+Everything here is deterministic and lives in `src/domain` (pure) and `src/server/engine/engine.ts` (persistence). **The AI never decides a number, a ranking or an approval.** The Inventory Agent's workflow uses no AI at all; the Procurement Agent's uses Claude only to read supplier replies and word the negotiation message ([02-architecture.md](02-architecture.md#agents-code-and-ai)).
 
 ## Workflow states
 
@@ -73,7 +75,7 @@ Every supplier with an offer for the SKU whose status is not `blocked`. `on_hold
 | `brief` | "Avail qty: 120 / Unit price: GH₵90.00 / Lead time: 5d" |
 
 The agent extracts `{unitPrice, availableQty, leadDays, terms}`:
-1. **AI parser** (Bedrock, Phase 3): structured output validated with zod. It is used only if valid and sane.
+1. **AI parser** (Claude Opus 5.5 on Bedrock): structured output validated with zod; used only if complete, positive and in GHS, and only while the world's hourly AI budget lasts.
 2. **Rules parser** (`quoteParser.ts`): the fallback. It's tested against every seeded supplier style.
 3. If both fail, the quote is marked unreadable and left out of the comparison, with a warning event.
 
@@ -127,7 +129,7 @@ Settings saved before modes existed keep their meaning: `autoApproveLimit = 0` �
 ### Purchase orders
 - `po_number = PO-<run number, 4 digits>`. `idempotency_key = run:<run id>`, which is unique, so a retry can never double-order.
 - Demo mode: `is_simulated = true`, status `draft → issued → received`.
-- Connected mode (Phase 4): additionally creates a **draft** PO in Zoho. A failure is recorded in `external_error` and never blocks the simulated flow ([08-integrations.md](08-integrations.md)).
+- Zoho as the showcase's source: additionally creates a purchase order in Zoho when the winning supplier is a Zoho vendor (Draft vs Issued status not yet confirmed on a real org). A failure is recorded in `external_error` and never blocks the flow ([08-integrations.md](08-integrations.md)).
 
 ### Goods receipt
 Always a separate step. Creating a PO never adds stock. Sandbox: the visitor clicks **Confirm receipt** (optionally with a partial quantity). Showcase: a *simulated receiving clerk* confirms once the lead time has passed. In connected mode only the simulated balance changes; live Zoho stock changes only through Zoho's own purchase-receive ([08-integrations.md](08-integrations.md)).

@@ -65,7 +65,7 @@ Showcase settings, but a purchase above GHS 20,000 (for example, raise cement's 
 ## S7 · No supplier can fulfil (manual check)
 Target 500 bags (need 460; the biggest offer is 200) → `no_eligible_quote` error event → run `failed`. The item stays `low`; after the re-raise cooldown the Inventory Agent tries again (still failing until the target or the supplier offers change). Phase 2 adds a "Retry now" action.
 
-## S8 · Unreadable quote (manual check, Phase 3)
+## S8 · Unreadable quote (manual check; no seeded supplier sends one)
 A persona that replies with no price → `quote_unreadable` warning; ranking continues with the readable quotes.
 
 ## S9 · Stock-out (manual check)
